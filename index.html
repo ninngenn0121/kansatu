@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>生態系進化シミュレーター（広域ワールド版）</title>
+<title>生態系進化シミュレーター（浅瀬・深場＆安定化版）</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -123,6 +123,7 @@
   .log-item.cannibal { border-left-color: #f43f5e; }
   .log-item.mutation { border-left-color: #a855f7; }
   .log-item.territory { border-left-color: #f59e0b; }
+  .log-item.migrate { border-left-color: #34d399; }
   .minimap-wrap {
     position: fixed;
     right: 12px;
@@ -222,7 +223,8 @@
   <div class="legend-item"><span class="dot" style="background:#ef4444"></span>動物A（捕食者）</div>
   <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>動物B（捕食者）</div>
   <div class="legend-item"><span class="dot" style="background:#22c55e"></span>草食</div>
-  <div class="legend-item"><span class="dot" style="background:#06b6d4"></span>水中生物</div>
+  <div class="legend-item"><span class="dot" style="background:#06b6d4"></span>水中生物（深場OK）</div>
+  <div class="legend-item"><span class="dot" style="background:#fb7185"></span>死骸（肉）</div>
 </div>
 
 <script>
@@ -246,7 +248,6 @@
   window.addEventListener('resize', resize);
   resize();
 
-  // 複数の水域（広大なマップに分散）
   const LAKES = [
     { x: 680,  y: 620,  rx: 380, ry: 260, rot: 0.25 },
     { x: 1950, y: 1220, rx: 430, ry: 290, rot: -0.3 },
@@ -270,7 +271,7 @@
   let tickCount = 0;
   let maxGen = 1;
   let creatures = [];
-  let foods = [];
+  let foods = []; // type: 'grass' | 'algae' | 'meat'
   let particles = [];
   let history = [];
   let selectedId = null;
@@ -287,11 +288,16 @@
     return (lx * lx + ly * ly) / (1 + wobble);
   }
 
-  function isWater(x, y) {
+  // 'land' | 'shallow' | 'deep'
+  function getWaterZone(x, y) {
+    let minF = Infinity;
     for (const lake of LAKES) {
-      if (lakeFactor(x, y, lake) < 1) return true;
+      const f = lakeFactor(x, y, lake);
+      if (f < minF) minF = f;
     }
-    return false;
+    if (minF < 1.0) return 'deep';
+    if (minF < 1.55) return 'shallow';
+    return 'land';
   }
 
   function nearestLake(x, y) {
@@ -302,13 +308,6 @@
       if (d < bestD) { bestD = d; best = lake; }
     }
     return best;
-  }
-
-  function worldToScreen(wx, wy) {
-    return {
-      x: (wx - camX) * zoom + viewW * 0.5,
-      y: (wy - camY) * zoom + viewH * 0.5
-    };
   }
 
   function screenToWorld(sx, sy) {
@@ -332,7 +331,7 @@
     const day = Math.floor(tickCount / 120);
     div.textContent = `[${day}日] ${text}`;
     el.prepend(div);
-    while (el.children.length > 40) el.removeChild(el.lastChild);
+    while (el.children.length > 45) el.removeChild(el.lastChild);
   }
 
   function randomAllele(dom, rec) {
@@ -358,7 +357,7 @@
     };
   }
 
-  function inheritPair(p1, p2, dom, rec, mutRate = 0.05) {
+  function inheritPair(p1, p2, dom, rec, mutRate = 0.06) {
     let a1 = p1[Math.random() < 0.5 ? 0 : 1];
     let a2 = p2[Math.random() < 0.5 ? 0 : 1];
     let mutated = false;
@@ -385,7 +384,7 @@
       genes: g,
       hp: maxHp,
       maxHp,
-      energy: 75,
+      energy: 78,
       maxEnergy: 100,
       age: 0,
       kills: 0,
@@ -393,7 +392,7 @@
       homeY: y,
       state: '探索',
       hitFlash: 0,
-      reproCooldown: 180 + Math.random() * 120
+      reproCooldown: 220 + Math.random() * 140
     };
     if (gen > maxGen) maxGen = gen;
     return c;
@@ -403,10 +402,15 @@
     for (let i = 0; i < 14; i++) {
       const x = 40 + Math.random() * (WORLD_W - 80);
       const y = 40 + Math.random() * (WORLD_H - 80);
-      const w = isWater(x, y);
-      if (type === 'algae' && !w) continue;
-      if (type === 'grass' && w) continue;
-      foods.push({ x, y, type: w ? 'algae' : 'grass', value: w ? 30 : 32 });
+      const zone = getWaterZone(x, y);
+      if (type === 'algae' && zone === 'land') continue;
+      if (type === 'grass' && zone !== 'land') continue;
+      foods.push({
+        x, y,
+        type: type || (zone === 'land' ? 'grass' : 'algae'),
+        value: type === 'meat' ? 42 : (zone === 'land' ? 34 : 32),
+        ttl: type === 'meat' ? 1800 : Infinity
+      });
       return;
     }
   }
@@ -426,6 +430,25 @@
     }
   }
 
+  function spawnMigrant(species) {
+    const edge = Math.floor(Math.random() * 4);
+    let x = 50, y = 50;
+    if (edge === 0) { x = 60 + Math.random() * (WORLD_W - 120); y = 40; }
+    if (edge === 1) { x = 60 + Math.random() * (WORLD_W - 120); y = WORLD_H - 40; }
+    if (edge === 2) { x = 40; y = 60 + Math.random() * (WORLD_H - 120); }
+    if (edge === 3) { x = WORLD_W - 40; y = 60 + Math.random() * (WORLD_H - 120); }
+
+    if (species === 'W') {
+      const lake = LAKES[Math.floor(Math.random() * LAKES.length)];
+      x = lake.x; y = lake.y;
+    }
+    const genes = makeRandomGenes(species);
+    genes.speed = [randomAllele('S', 's'), 's']; // 移住組は少し変異入り
+    const m = createCreature(species, x, y, maxGen, genes);
+    creatures.push(m);
+    addLog(`新天地から ${SPECIES[species].short}#${m.id} が移住！`, 'migrate');
+  }
+
   function init() {
     creatures = [];
     foods = [];
@@ -436,31 +459,31 @@
     selectedId = null;
     document.getElementById('logs').innerHTML = '';
 
-    for (let i = 0; i < 360; i++) spawnFood('grass');
-    for (let i = 0; i < 220; i++) spawnFood('algae');
+    for (let i = 0; i < 420; i++) spawnFood('grass');
+    for (let i = 0; i < 240; i++) spawnFood('algae');
 
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 16; i++) {
       let x, y;
-      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (isWater(x, y));
+      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (getWaterZone(x, y) === 'deep');
       creatures.push(createCreature('A', x, y));
     }
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 16; i++) {
       let x, y;
-      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (isWater(x, y));
+      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (getWaterZone(x, y) === 'deep');
       creatures.push(createCreature('B', x, y));
     }
-    for (let i = 0; i < 75; i++) {
+    for (let i = 0; i < 95; i++) {
       let x, y;
-      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (isWater(x, y));
+      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (getWaterZone(x, y) === 'deep');
       creatures.push(createCreature('H', x, y));
     }
-    for (let i = 0; i < 55; i++) {
+    for (let i = 0; i < 65; i++) {
       const lake = LAKES[i % LAKES.length];
       const ang = Math.random() * Math.PI * 2;
-      const r = Math.random() * 0.65;
+      const r = Math.random() * 0.85;
       creatures.push(createCreature('W', lake.x + Math.cos(ang) * lake.rx * r, lake.y + Math.sin(ang) * lake.ry * r));
     }
-    addLog('広域ワールド（2800×1900）で生態系を開始しました。');
+    addLog('浅瀬・深場＆安定化ルールで生態系を開始しました。');
   }
 
   function dist(ax, ay, bx, by) {
@@ -469,8 +492,25 @@
 
   function step() {
     tickCount++;
-    if (tickCount % 8 === 0 && foods.length < 700) {
-      spawnFood(Math.random() < 0.38 ? 'algae' : 'grass');
+    if (tickCount % 6 === 0 && foods.length < 850) {
+      spawnFood(Math.random() < 0.36 ? 'algae' : 'grass');
+    }
+
+    // 死骸の腐敗カウント
+    for (let f = foods.length - 1; f >= 0; f--) {
+      if (foods[f].type === 'meat') {
+        foods[f].ttl--;
+        if (foods[f].ttl <= 0) foods.splice(f, 1);
+      }
+    }
+
+    // 絶滅寸前（2匹以下）の種への稀な移住救済
+    if (tickCount % 480 === 0) {
+      const counts = { A: 0, B: 0, H: 0, W: 0 };
+      for (const c of creatures) counts[c.species]++;
+      for (const k of ['A', 'B', 'H', 'W']) {
+        if (counts[k] <= 2) spawnMigrant(k);
+      }
     }
 
     for (let i = creatures.length - 1; i >= 0; i--) {
@@ -484,31 +524,49 @@
       const isTerr = hasDom(c.genes.terr, 'T');
       const canCann = hasDom(c.genes.cann, 'C');
       const isBig = hasDom(c.genes.size, 'V');
-      const inWater = isWater(c.x, c.y);
+      const zone = getWaterZone(c.x, c.y);
 
       let maxSpeed = isFast ? 2.3 : 1.45;
-      let energyCost = (isFast ? 0.045 : 0.024) + (isBig ? 0.013 : 0);
+      let energyCost = (isFast ? 0.044 : 0.022) + (isBig ? 0.012 : 0);
 
       if (c.species === 'W') {
-        if (inWater) maxSpeed *= 1.18;
-        else { maxSpeed *= 0.45; c.hp -= 0.18; }
-      } else if (inWater) {
-        maxSpeed *= 0.65;
+        if (zone === 'land') { maxSpeed *= 0.4; c.hp -= 0.22; }
+        else if (zone === 'deep') maxSpeed *= 1.25;
+      } else {
+        // 捕食者・草食は深場に入れない（岸辺へ押し戻し）
+        if (zone === 'deep') {
+          const lake = nearestLake(c.x, c.y);
+          const dx = c.x - lake.x, dy = c.y - lake.y, len = Math.hypot(dx, dy) || 1;
+          c.vx += (dx / len) * 0.65;
+          c.vy += (dy / len) * 0.65;
+          c.state = '深場回避';
+        } else if (zone === 'shallow') {
+          maxSpeed *= 0.72;
+        }
       }
 
       c.energy -= energyCost;
-      if (c.energy <= 0) { c.energy = 0; c.hp -= 0.28; }
+      if (c.energy <= 0) { c.energy = 0; c.hp -= 0.26; }
       else if (c.energy > 65 && c.hp < c.maxHp) c.hp += 0.08;
 
-      if (c.hp <= 0 || c.age > 4200) {
+      if (c.hp <= 0 || c.age > 4500) {
         spawnParticles(c.x, c.y, SPECIES[c.species].color, 5);
+        // 死骸（肉）をドロップ
+        if (foods.length < 950) {
+          foods.push({
+            x: c.x, y: c.y,
+            type: 'meat',
+            value: c.species === 'W' ? 28 : 44,
+            ttl: 2000
+          });
+        }
         creatures.splice(i, 1);
         continue;
       }
 
       let steerX = 0, steerY = 0;
       c.state = '探索';
-      const vision = 190;
+      const vision = 195;
       const terrRadius = 180;
 
       let targetPrey = null;
@@ -519,13 +577,16 @@
       for (let j = 0; j < creatures.length; j++) {
         if (i === j) continue;
         const o = creatures[j];
+        const oZone = getWaterZone(o.x, o.y);
+        if ((c.species === 'A' || c.species === 'B' || c.species === 'H') && oZone === 'deep') continue;
+
         const d = dist(c.x, c.y, o.x, o.y);
         if (d > vision) continue;
 
         if (c.species === 'A' || c.species === 'B') {
-          const isPreySpecies = (o.species === 'H') || (c.species === 'B' && o.species === 'W');
+          const isPreySpecies = (o.species === 'H') || (c.species === 'B' && o.species === 'W' && oZone === 'shallow');
           const isRival = (c.species === 'A' && o.species === 'B') || (c.species === 'B' && o.species === 'A');
-          const isCannTarget = (o.species === c.species && canCann && c.energy < 38 && o.hp < c.hp * 0.9);
+          const isCannTarget = (o.species === c.species && canCann && c.energy < 35 && o.hp < c.hp * 0.85);
 
           if ((isPreySpecies || isRival || isCannTarget) && d < targetDist) {
             targetPrey = o;
@@ -542,8 +603,15 @@
       }
 
       if (threat && (c.species === 'H' || c.species === 'W')) {
-        const dx = c.x - threat.x, dy = c.y - threat.y, len = Math.hypot(dx, dy) || 1;
-        steerX += (dx / len) * 2.2; steerY += (dy / len) * 2.2;
+        if (c.species === 'W' && zone === 'shallow') {
+          // 魚は深場へ逃げる
+          const lake = nearestLake(c.x, c.y);
+          const dx = lake.x - c.x, dy = lake.y - c.y, len = Math.hypot(dx, dy) || 1;
+          steerX += (dx / len) * 2.5; steerY += (dy / len) * 2.5;
+        } else {
+          const dx = c.x - threat.x, dy = c.y - threat.y, len = Math.hypot(dx, dy) || 1;
+          steerX += (dx / len) * 2.2; steerY += (dy / len) * 2.2;
+        }
         c.state = '逃走';
       } else if (targetPrey) {
         const dx = targetPrey.x - c.x, dy = targetPrey.y - c.y, len = Math.hypot(dx, dy) || 1;
@@ -551,22 +619,25 @@
         if (c.state !== '縄張り防衛') c.state = (targetPrey.species === c.species) ? '共食い' : '追跡';
 
         if (targetDist < (isBig ? 18 : 14)) {
-          const dmg = (isStrong ? 22 : 12) * (isBig ? 1.15 : 0.95);
-          targetPrey.hp -= dmg * 0.14;
+          const dmg = (isStrong ? 20 : 11) * (isBig ? 1.15 : 0.95);
+          targetPrey.hp -= dmg * 0.13;
           targetPrey.hitFlash = 6;
           if (targetPrey.hp <= 0) {
-            c.energy = Math.min(c.maxEnergy, c.energy + 45);
+            c.energy = Math.min(c.maxEnergy, c.energy + 36);
             c.kills++;
             if (targetPrey.species === c.species) addLog(`${SPECIES[c.species].short}#${c.id} が共食いで生存`, 'cannibal');
             else if (c.state === '縄張り防衛') addLog(`${SPECIES[c.species].short}#${c.id} が縄張り侵入者を撃退`, 'territory');
           }
         }
-      } else if (c.species === 'H' || c.species === 'W') {
-        let bestFood = null, bestD = 190;
+      } else {
+        // エサ探索（草食は草、魚は水草、捕食者は肉も食べる）
+        let bestFood = null, bestD = 195;
         for (let fIdx = 0; fIdx < foods.length; fIdx++) {
           const f = foods[fIdx];
-          if (c.species === 'W' && f.type !== 'algae') continue;
           if (c.species === 'H' && f.type !== 'grass') continue;
+          if (c.species === 'W' && f.type !== 'algae') continue;
+          if ((c.species === 'A' || c.species === 'B') && f.type !== 'meat') continue;
+          if ((c.species === 'A' || c.species === 'B' || c.species === 'H') && getWaterZone(f.x, f.y) === 'deep') continue;
           const d = dist(c.x, c.y, f.x, f.y);
           if (d < bestD) { bestD = d; bestFood = { f, idx: fIdx }; }
         }
@@ -578,17 +649,17 @@
             c.energy = Math.min(c.maxEnergy, c.energy + bestFood.f.value);
             foods.splice(bestFood.idx, 1);
           }
+        } else if (isTerr && dist(c.x, c.y, c.homeX, c.homeY) > terrRadius) {
+          const dx = c.homeX - c.x, dy = c.homeY - c.y, len = Math.hypot(dx, dy) || 1;
+          steerX += (dx / len) * 1.1; steerY += (dy / len) * 1.1;
+          c.state = '縄張り帰還';
         }
-      } else if (isTerr && dist(c.x, c.y, c.homeX, c.homeY) > terrRadius) {
-        const dx = c.homeX - c.x, dy = c.homeY - c.y, len = Math.hypot(dx, dy) || 1;
-        steerX += (dx / len) * 1.1; steerY += (dy / len) * 1.1;
-        c.state = '縄張り帰還';
       }
 
-      if (c.species === 'W' && !inWater) {
+      if (c.species === 'W' && zone === 'land') {
         const lake = nearestLake(c.x, c.y);
         const dx = lake.x - c.x, dy = lake.y - c.y, len = Math.hypot(dx, dy) || 1;
-        steerX += (dx / len) * 2.1; steerY += (dy / len) * 2.1;
+        steerX += (dx / len) * 2.2; steerY += (dy / len) * 2.2;
       }
 
       steerX += (Math.random() - 0.5) * 0.35;
@@ -605,27 +676,34 @@
       if (c.y < 24) { c.y = 24; c.vy *= -1; }
       if (c.y > WORLD_H - 24) { c.y = WORLD_H - 24; c.vy *= -1; }
 
-      if (c.energy > 72 && c.reproCooldown <= 0 && creatures.length < 360) {
+      // 繁殖：単独繁殖を廃止し、捕食者はハードル高め・草食はやや増えやすく
+      const isPred = (c.species === 'A' || c.species === 'B');
+      const reproEnergy = isPred ? 86 : 70;
+      const maxPop = isPred ? 55 : 190;
+      const speciesCount = creatures.filter(x => x.species === c.species).length;
+
+      if (c.energy > reproEnergy && c.reproCooldown <= 0 && speciesCount < maxPop && creatures.length < 400) {
         let mate = null;
         for (let k = 0; k < creatures.length; k++) {
           const o = creatures[k];
-          if (o.id !== c.id && o.species === c.species && dist(c.x, c.y, o.x, o.y) < 70) { mate = o; break; }
+          if (o.id !== c.id && o.species === c.species && dist(c.x, c.y, o.x, o.y) < 75) { mate = o; break; }
         }
-        const partner = mate || c;
-        const sR = inheritPair(c.genes.speed, partner.genes.speed, 'S', 's');
-        const aR = inheritPair(c.genes.atk, partner.genes.atk, 'A', 'a');
-        const tR = inheritPair(c.genes.terr, partner.genes.terr, 'T', 't');
-        const cR = inheritPair(c.genes.cann, partner.genes.cann, 'C', 'c');
-        const vR = inheritPair(c.genes.size, partner.genes.size, 'V', 'v');
+        if (mate) {
+          const sR = inheritPair(c.genes.speed, mate.genes.speed, 'S', 's');
+          const aR = inheritPair(c.genes.atk, mate.genes.atk, 'A', 'a');
+          const tR = inheritPair(c.genes.terr, mate.genes.terr, 'T', 't');
+          const cR = inheritPair(c.genes.cann, mate.genes.cann, 'C', 'c');
+          const vR = inheritPair(c.genes.size, mate.genes.size, 'V', 'v');
 
-        const childGenes = { speed: sR.pair, atk: aR.pair, terr: tR.pair, cann: cR.pair, size: vR.pair };
-        const child = createCreature(c.species, c.x + (Math.random() - 0.5) * 20, c.y + (Math.random() - 0.5) * 20, Math.max(c.gen, partner.gen) + 1, childGenes);
-        creatures.push(child);
-        c.energy -= 32;
-        c.reproCooldown = 260;
-        spawnParticles(child.x, child.y, '#fde047', 6);
-        if (sR.mutated || aR.mutated || tR.mutated || cR.mutated || vR.mutated) {
-          addLog(`${SPECIES[child.species].short}#${child.id} に突然変異 (第${child.gen}世代)`, 'mutation');
+          const childGenes = { speed: sR.pair, atk: aR.pair, terr: tR.pair, cann: cR.pair, size: vR.pair };
+          const child = createCreature(c.species, c.x + (Math.random() - 0.5) * 20, c.y + (Math.random() - 0.5) * 20, Math.max(c.gen, mate.gen) + 1, childGenes);
+          creatures.push(child);
+          c.energy -= isPred ? 44 : 30;
+          c.reproCooldown = isPred ? 460 : 240;
+          spawnParticles(child.x, child.y, '#fde047', 6);
+          if (sR.mutated || aR.mutated || tR.mutated || cR.mutated || vR.mutated) {
+            addLog(`${SPECIES[child.species].short}#${child.id} に突然変異 (第${child.gen}世代)`, 'mutation');
+          }
         }
       }
     }
@@ -646,12 +724,12 @@
     }
   }
 
-  function drawLakePath(targetCtx, lake) {
+  function drawLakePath(targetCtx, lake, scaleFactor = 1) {
     targetCtx.beginPath();
     const cos = Math.cos(lake.rot), sin = Math.sin(lake.rot);
     for (let a = 0; a <= Math.PI * 2 + 0.06; a += 0.08) {
       const wobble = Math.sin(a * 3) * 0.12;
-      const rFactor = Math.sqrt(1 + wobble);
+      const rFactor = Math.sqrt(1 + wobble) * scaleFactor;
       const lx = Math.cos(a) * lake.rx * rFactor;
       const ly = Math.sin(a) * lake.ry * rFactor;
       const px = lake.x + lx * cos - ly * sin;
@@ -671,11 +749,9 @@
     ctx.scale(zoom, zoom);
     ctx.translate(-camX, -camY);
 
-    // ワールド地形
     ctx.fillStyle = '#18241d';
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // グリッド線（広さの目安）
     ctx.strokeStyle = 'rgba(255,255,255,0.04)';
     ctx.lineWidth = 1;
     for (let gx = 0; gx <= WORLD_W; gx += 200) {
@@ -685,26 +761,34 @@
       ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(WORLD_W, gy); ctx.stroke();
     }
 
-    // 複数の湖
+    // 浅瀬（外周）→ 深場（中心）
     for (const lake of LAKES) {
-      drawLakePath(ctx, lake);
-      ctx.fillStyle = '#0e3547';
+      drawLakePath(ctx, lake, Math.sqrt(1.55));
+      ctx.fillStyle = '#155e75';
       ctx.fill();
-      ctx.lineWidth = 12;
-      ctx.strokeStyle = 'rgba(14, 116, 144, 0.35)';
+
+      drawLakePath(ctx, lake, 1.0);
+      ctx.fillStyle = '#082f49';
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
       ctx.stroke();
     }
 
-    // ワールド境界
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
     ctx.lineWidth = 8;
     ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
 
-    // エサ
+    // エサ＆死骸
     for (const f of foods) {
       ctx.beginPath();
-      ctx.arc(f.x, f.y, f.type === 'grass' ? 4.2 : 3.8, 0, Math.PI * 2);
-      ctx.fillStyle = f.type === 'grass' ? '#4ade80' : '#38bdf8';
+      if (f.type === 'meat') {
+        ctx.arc(f.x, f.y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = '#fb7185';
+      } else {
+        ctx.arc(f.x, f.y, f.type === 'grass' ? 4.2 : 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = f.type === 'grass' ? '#4ade80' : '#38bdf8';
+      }
       ctx.fill();
     }
 
@@ -769,8 +853,11 @@
     miniCtx.save();
     miniCtx.scale(sx, sy);
     for (const lake of LAKES) {
-      drawLakePath(miniCtx, lake);
-      miniCtx.fillStyle = '#0e3547';
+      drawLakePath(miniCtx, lake, Math.sqrt(1.55));
+      miniCtx.fillStyle = '#155e75';
+      miniCtx.fill();
+      drawLakePath(miniCtx, lake, 1.0);
+      miniCtx.fillStyle = '#082f49';
       miniCtx.fill();
     }
     for (const c of creatures) {
@@ -779,7 +866,6 @@
     }
     miniCtx.restore();
 
-    // 現在のカメラ枠
     const topLeft = screenToWorld(0, 0);
     const botRight = screenToWorld(viewW, viewH);
     miniCtx.strokeStyle = '#ffffff';
@@ -836,7 +922,6 @@
     `;
   }
 
-  // ドラッグ移動＆クリック選択
   let dragging = false, dragStartX = 0, dragStartY = 0, moved = false;
   canvas.addEventListener('mousedown', (e) => {
     dragging = true; moved = false;
