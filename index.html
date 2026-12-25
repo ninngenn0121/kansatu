@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>生態系進化シミュレーター</title>
+<title>生態系進化シミュレーター（広域ワールド版）</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -19,8 +19,9 @@
     display: block;
     width: 100vw;
     height: 100vh;
-    cursor: crosshair;
+    cursor: grab;
   }
+  canvas#world.dragging { cursor: grabbing; }
   .hud-top {
     position: fixed;
     top: 12px;
@@ -29,7 +30,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    background: rgba(15, 23, 32, 0.78);
+    background: rgba(15, 23, 32, 0.8);
     backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 10px;
@@ -59,9 +60,9 @@
     top: 12px;
     right: 12px;
     width: 280px;
-    max-height: calc(100vh - 24px);
+    max-height: calc(100vh - 230px);
     overflow-y: auto;
-    background: rgba(15, 23, 32, 0.82);
+    background: rgba(15, 23, 32, 0.84);
     backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 10px;
@@ -83,7 +84,7 @@
   }
   canvas#chart {
     width: 100%;
-    height: 90px;
+    height: 82px;
     background: rgba(0, 0, 0, 0.28);
     border-radius: 6px;
     display: block;
@@ -105,7 +106,7 @@
     font-size: 11px;
   }
   .log-list {
-    max-height: 150px;
+    max-height: 130px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -122,13 +123,31 @@
   .log-item.cannibal { border-left-color: #f43f5e; }
   .log-item.mutation { border-left-color: #a855f7; }
   .log-item.territory { border-left-color: #f59e0b; }
+  .minimap-wrap {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    background: rgba(15, 23, 32, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 6px;
+    z-index: 10;
+  }
+  canvas#minimap {
+    display: block;
+    width: 220px;
+    height: 152px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
   .legend {
     position: fixed;
     bottom: 12px;
     left: 12px;
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
-    background: rgba(15, 23, 32, 0.78);
+    background: rgba(15, 23, 32, 0.8);
     backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 8px;
@@ -144,7 +163,7 @@
     right: 12px;
     z-index: 11;
     display: none;
-    background: rgba(15, 23, 32, 0.85);
+    background: rgba(15, 23, 32, 0.88);
     color: #e6edf3;
     border: 1px solid rgba(255, 255, 255, 0.2);
     border-radius: 8px;
@@ -165,9 +184,11 @@
   <button id="btn-2x">2x</button>
   <button id="btn-5x">5x</button>
   <button id="btn-reset">リセット</button>
+  <button id="btn-center">全体視点</button>
   <span class="stat-pill">経過: <span id="stat-day">0</span>日</span>
   <span class="stat-pill">最大世代: <span id="stat-gen">1</span></span>
   <span class="stat-pill">総数: <span id="stat-pop">0</span></span>
+  <span class="stat-pill">ズーム: <span id="stat-zoom">100%</span></span>
 </div>
 
 <div class="sidebar" id="sidebar">
@@ -176,13 +197,13 @@
       <span>個体数の推移</span>
       <button id="btn-hide" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:11px;">閉じる</button>
     </div>
-    <canvas id="chart" width="256" height="90"></canvas>
+    <canvas id="chart" width="256" height="82"></canvas>
   </div>
 
   <div>
-    <div class="panel-title"><span>選択中の個体（クリックで選択）</span></div>
+    <div class="panel-title"><span>選択中の個体</span></div>
     <div class="inspector-box" id="inspector">
-      画面上の生き物をクリックすると、ステータスと遺伝子（メンデル式）が表示されます。
+      ドラッグ移動・ホイール拡大縮小。個体をクリックすると遺伝子を表示。
     </div>
   </div>
 
@@ -193,6 +214,10 @@
 </div>
 <button class="toggle-btn" id="btn-show">パネルを開く</button>
 
+<div class="minimap-wrap">
+  <canvas id="minimap" width="220" height="152"></canvas>
+</div>
+
 <div class="legend">
   <div class="legend-item"><span class="dot" style="background:#ef4444"></span>動物A（捕食者）</div>
   <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>動物B（捕食者）</div>
@@ -202,19 +227,32 @@
 
 <script>
 (() => {
+  const WORLD_W = 2800;
+  const WORLD_H = 1900;
+
   const canvas = document.getElementById('world');
   const ctx = canvas.getContext('2d');
   const chartCanvas = document.getElementById('chart');
   const chartCtx = chartCanvas.getContext('2d');
+  const miniCanvas = document.getElementById('minimap');
+  const miniCtx = miniCanvas.getContext('2d');
 
-  let W = window.innerWidth;
-  let H = window.innerHeight;
+  let viewW = window.innerWidth;
+  let viewH = window.innerHeight;
   function resize() {
-    W = canvas.width = window.innerWidth;
-    H = canvas.height = window.innerHeight;
+    viewW = canvas.width = window.innerWidth;
+    viewH = canvas.height = window.innerHeight;
   }
   window.addEventListener('resize', resize);
   resize();
+
+  // 複数の水域（広大なマップに分散）
+  const LAKES = [
+    { x: 680,  y: 620,  rx: 380, ry: 260, rot: 0.25 },
+    { x: 1950, y: 1220, rx: 430, ry: 290, rot: -0.3 },
+    { x: 2050, y: 470,  rx: 260, ry: 190, rot: 0.4 },
+    { x: 760,  y: 1480, rx: 280, ry: 180, rot: -0.15 }
+  ];
 
   const SPECIES = {
     A: { name: '動物A（捕食者）', color: '#ef4444', short: '動物A' },
@@ -222,6 +260,10 @@
     H: { name: '草食動物', color: '#22c55e', short: '草食' },
     W: { name: '水中生物', color: '#06b6d4', short: '水中' }
   };
+
+  let camX = WORLD_W * 0.5;
+  let camY = WORLD_H * 0.5;
+  let zoom = 0.55;
 
   let simSpeed = 1;
   let paused = false;
@@ -234,16 +276,53 @@
   let selectedId = null;
   let nextId = 1;
 
-  // 湖（水域）の判定
+  function lakeFactor(x, y, lake) {
+    const dx = x - lake.x;
+    const dy = y - lake.y;
+    const cos = Math.cos(-lake.rot);
+    const sin = Math.sin(-lake.rot);
+    const lx = (dx * cos - dy * sin) / lake.rx;
+    const ly = (dx * sin + dy * cos) / lake.ry;
+    const wobble = Math.sin(Math.atan2(ly, lx) * 3) * 0.12;
+    return (lx * lx + ly * ly) / (1 + wobble);
+  }
+
   function isWater(x, y) {
-    const cx = W * 0.48;
-    const cy = H * 0.52;
-    const rx = Math.min(W, H) * 0.30;
-    const ry = Math.min(W, H) * 0.22;
-    const dx = (x - cx) / rx;
-    const dy = (y - cy) / ry;
-    const wobble = Math.sin(Math.atan2(dy, dx) * 3 + 0.5) * 0.14;
-    return (dx * dx + dy * dy) < (1 + wobble);
+    for (const lake of LAKES) {
+      if (lakeFactor(x, y, lake) < 1) return true;
+    }
+    return false;
+  }
+
+  function nearestLake(x, y) {
+    let best = LAKES[0];
+    let bestD = Infinity;
+    for (const lake of LAKES) {
+      const d = Math.hypot(x - lake.x, y - lake.y);
+      if (d < bestD) { bestD = d; best = lake; }
+    }
+    return best;
+  }
+
+  function worldToScreen(wx, wy) {
+    return {
+      x: (wx - camX) * zoom + viewW * 0.5,
+      y: (wy - camY) * zoom + viewH * 0.5
+    };
+  }
+
+  function screenToWorld(sx, sy) {
+    return {
+      x: (sx - viewW * 0.5) / zoom + camX,
+      y: (sy - viewH * 0.5) / zoom + camY
+    };
+  }
+
+  function clampCamera() {
+    zoom = Math.max(0.28, Math.min(2.2, zoom));
+    camX = Math.max(0, Math.min(WORLD_W, camX));
+    camY = Math.max(0, Math.min(WORLD_H, camY));
+    document.getElementById('stat-zoom').textContent = Math.round(zoom * 100) + '%';
   }
 
   function addLog(text, type = '') {
@@ -253,7 +332,7 @@
     const day = Math.floor(tickCount / 120);
     div.textContent = `[${day}日] ${text}`;
     el.prepend(div);
-    while (el.children.length > 35) el.removeChild(el.lastChild);
+    while (el.children.length > 40) el.removeChild(el.lastChild);
   }
 
   function randomAllele(dom, rec) {
@@ -261,16 +340,7 @@
   }
 
   function makeRandomGenes(species) {
-    if (species === 'A') {
-      return {
-        speed: [randomAllele('S', 's'), randomAllele('S', 's')],
-        atk: [randomAllele('A', 'a'), randomAllele('A', 'a')],
-        terr: [randomAllele('T', 't'), randomAllele('T', 't')],
-        cann: [randomAllele('C', 'c'), randomAllele('C', 'c')],
-        size: [randomAllele('V', 'v'), randomAllele('V', 'v')]
-      };
-    }
-    if (species === 'B') {
+    if (species === 'A' || species === 'B') {
       return {
         speed: [randomAllele('S', 's'), randomAllele('S', 's')],
         atk: [randomAllele('A', 'a'), randomAllele('A', 'a')],
@@ -288,7 +358,6 @@
     };
   }
 
-  // メンデルの法則：両親から対立遺伝子を1つずつ受け継ぐ（突然変異あり）
   function inheritPair(p1, p2, dom, rec, mutRate = 0.05) {
     let a1 = p1[Math.random() < 0.5 ? 0 : 1];
     let a2 = p2[Math.random() < 0.5 ? 0 : 1];
@@ -305,7 +374,7 @@
   function createCreature(species, x, y, gen = 1, genes = null) {
     const g = genes || makeRandomGenes(species);
     const isBig = hasDom(g.size, 'V');
-    const maxHp = isBig ? 120 : 80;
+    const maxHp = isBig ? 125 : 85;
     const c = {
       id: nextId++,
       species,
@@ -331,17 +400,13 @@
   }
 
   function spawnFood(type = null) {
-    for (let i = 0; i < 12; i++) {
-      const x = 30 + Math.random() * (W - 60);
-      const y = 30 + Math.random() * (H - 60);
+    for (let i = 0; i < 14; i++) {
+      const x = 40 + Math.random() * (WORLD_W - 80);
+      const y = 40 + Math.random() * (WORLD_H - 80);
       const w = isWater(x, y);
       if (type === 'algae' && !w) continue;
       if (type === 'grass' && w) continue;
-      foods.push({
-        x, y,
-        type: w ? 'algae' : 'grass',
-        value: w ? 28 : 30
-      });
+      foods.push({ x, y, type: w ? 'algae' : 'grass', value: w ? 30 : 32 });
       return;
     }
   }
@@ -349,7 +414,7 @@
   function spawnParticles(x, y, color, count = 6) {
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 0.5 + Math.random() * 2;
+      const spd = 0.6 + Math.random() * 2.2;
       particles.push({
         x, y,
         vx: Math.cos(ang) * spd,
@@ -371,31 +436,31 @@
     selectedId = null;
     document.getElementById('logs').innerHTML = '';
 
-    for (let i = 0; i < 70; i++) spawnFood('grass');
-    for (let i = 0; i < 45; i++) spawnFood('algae');
+    for (let i = 0; i < 360; i++) spawnFood('grass');
+    for (let i = 0; i < 220; i++) spawnFood('algae');
 
-    // 初期配置
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 22; i++) {
       let x, y;
-      do { x = 60 + Math.random() * (W - 120); y = 60 + Math.random() * (H - 120); } while (isWater(x, y));
+      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (isWater(x, y));
       creatures.push(createCreature('A', x, y));
-    }
-    for (let i = 0; i < 10; i++) {
-      let x, y;
-      do { x = 60 + Math.random() * (W - 120); y = 60 + Math.random() * (H - 120); } while (isWater(x, y));
-      creatures.push(createCreature('B', x, y));
-    }
-    for (let i = 0; i < 28; i++) {
-      let x, y;
-      do { x = 60 + Math.random() * (W - 120); y = 60 + Math.random() * (H - 120); } while (isWater(x, y));
-      creatures.push(createCreature('H', x, y));
     }
     for (let i = 0; i < 22; i++) {
       let x, y;
-      do { x = W * 0.25 + Math.random() * W * 0.5; y = H * 0.25 + Math.random() * H * 0.5; } while (!isWater(x, y));
-      creatures.push(createCreature('W', x, y));
+      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (isWater(x, y));
+      creatures.push(createCreature('B', x, y));
     }
-    addLog('生態系シミュレーションを開始しました。');
+    for (let i = 0; i < 75; i++) {
+      let x, y;
+      do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (isWater(x, y));
+      creatures.push(createCreature('H', x, y));
+    }
+    for (let i = 0; i < 55; i++) {
+      const lake = LAKES[i % LAKES.length];
+      const ang = Math.random() * Math.PI * 2;
+      const r = Math.random() * 0.65;
+      creatures.push(createCreature('W', lake.x + Math.cos(ang) * lake.rx * r, lake.y + Math.sin(ang) * lake.ry * r));
+    }
+    addLog('広域ワールド（2800×1900）で生態系を開始しました。');
   }
 
   function dist(ax, ay, bx, by) {
@@ -404,7 +469,7 @@
 
   function step() {
     tickCount++;
-    if (tickCount % 18 === 0 && foods.length < 150) {
+    if (tickCount % 8 === 0 && foods.length < 700) {
       spawnFood(Math.random() < 0.38 ? 'algae' : 'grass');
     }
 
@@ -421,38 +486,30 @@
       const isBig = hasDom(c.genes.size, 'V');
       const inWater = isWater(c.x, c.y);
 
-      let maxSpeed = isFast ? 2.15 : 1.35;
-      let energyCost = (isFast ? 0.048 : 0.026) + (isBig ? 0.014 : 0);
+      let maxSpeed = isFast ? 2.3 : 1.45;
+      let energyCost = (isFast ? 0.045 : 0.024) + (isBig ? 0.013 : 0);
 
       if (c.species === 'W') {
-        if (inWater) {
-          maxSpeed *= 1.15;
-        } else {
-          maxSpeed *= 0.45;
-          c.hp -= 0.18; // 陸上では弱る
-        }
+        if (inWater) maxSpeed *= 1.18;
+        else { maxSpeed *= 0.45; c.hp -= 0.18; }
       } else if (inWater) {
         maxSpeed *= 0.65;
       }
 
       c.energy -= energyCost;
-      if (c.energy <= 0) {
-        c.energy = 0;
-        c.hp -= 0.28;
-      } else if (c.energy > 65 && c.hp < c.maxHp) {
-        c.hp += 0.08;
-      }
+      if (c.energy <= 0) { c.energy = 0; c.hp -= 0.28; }
+      else if (c.energy > 65 && c.hp < c.maxHp) c.hp += 0.08;
 
-      if (c.hp <= 0 || c.age > 3600) {
+      if (c.hp <= 0 || c.age > 4200) {
         spawnParticles(c.x, c.y, SPECIES[c.species].color, 5);
         creatures.splice(i, 1);
         continue;
       }
 
-      // 行動AI
       let steerX = 0, steerY = 0;
       c.state = '探索';
-      const vision = 135;
+      const vision = 190;
+      const terrRadius = 180;
 
       let targetPrey = null;
       let targetDist = vision;
@@ -474,126 +531,85 @@
             targetPrey = o;
             targetDist = d;
           }
-          if (isTerr && dist(o.x, o.y, c.homeX, c.homeY) < 95 && d < targetDist) {
+          if (isTerr && dist(o.x, o.y, c.homeX, c.homeY) < terrRadius && d < targetDist) {
             targetPrey = o;
             targetDist = d;
             c.state = '縄張り防衛';
           }
-        } else {
-          if (o.species === 'A' || o.species === 'B') {
-            if (d < threatDist) {
-              threat = o;
-              threatDist = d;
-            }
-          }
+        } else if (o.species === 'A' || o.species === 'B') {
+          if (d < threatDist) { threat = o; threatDist = d; }
         }
       }
 
       if (threat && (c.species === 'H' || c.species === 'W')) {
-        const dx = c.x - threat.x;
-        const dy = c.y - threat.y;
-        const len = Math.hypot(dx, dy) || 1;
-        steerX += (dx / len) * 2.2;
-        steerY += (dy / len) * 2.2;
+        const dx = c.x - threat.x, dy = c.y - threat.y, len = Math.hypot(dx, dy) || 1;
+        steerX += (dx / len) * 2.2; steerY += (dy / len) * 2.2;
         c.state = '逃走';
       } else if (targetPrey) {
-        const dx = targetPrey.x - c.x;
-        const dy = targetPrey.y - c.y;
-        const len = Math.hypot(dx, dy) || 1;
-        steerX += (dx / len) * 1.8;
-        steerY += (dy / len) * 1.8;
-        if (c.state !== '縄張り防衛') {
-          c.state = (targetPrey.species === c.species) ? '共食い' : '追跡';
-        }
+        const dx = targetPrey.x - c.x, dy = targetPrey.y - c.y, len = Math.hypot(dx, dy) || 1;
+        steerX += (dx / len) * 1.8; steerY += (dy / len) * 1.8;
+        if (c.state !== '縄張り防衛') c.state = (targetPrey.species === c.species) ? '共食い' : '追跡';
 
-        // 攻撃判定
-        if (targetDist < (isBig ? 17 : 13)) {
+        if (targetDist < (isBig ? 18 : 14)) {
           const dmg = (isStrong ? 22 : 12) * (isBig ? 1.15 : 0.95);
           targetPrey.hp -= dmg * 0.14;
           targetPrey.hitFlash = 6;
           if (targetPrey.hp <= 0) {
             c.energy = Math.min(c.maxEnergy, c.energy + 45);
             c.kills++;
-            if (targetPrey.species === c.species) {
-              addLog(`${SPECIES[c.species].short}#${c.id} が共食いで生存`, 'cannibal');
-            } else if (c.state === '縄張り防衛') {
-              addLog(`${SPECIES[c.species].short}#${c.id} が縄張り侵入者を撃退`, 'territory');
-            }
+            if (targetPrey.species === c.species) addLog(`${SPECIES[c.species].short}#${c.id} が共食いで生存`, 'cannibal');
+            else if (c.state === '縄張り防衛') addLog(`${SPECIES[c.species].short}#${c.id} が縄張り侵入者を撃退`, 'territory');
           }
         }
       } else if (c.species === 'H' || c.species === 'W') {
-        // エサ探索
-        let bestFood = null;
-        let bestD = 140;
+        let bestFood = null, bestD = 190;
         for (let fIdx = 0; fIdx < foods.length; fIdx++) {
           const f = foods[fIdx];
           if (c.species === 'W' && f.type !== 'algae') continue;
           if (c.species === 'H' && f.type !== 'grass') continue;
           const d = dist(c.x, c.y, f.x, f.y);
-          if (d < bestD) {
-            bestD = d;
-            bestFood = { f, idx: fIdx };
-          }
+          if (d < bestD) { bestD = d; bestFood = { f, idx: fIdx }; }
         }
         if (bestFood) {
-          const dx = bestFood.f.x - c.x;
-          const dy = bestFood.f.y - c.y;
-          const len = Math.hypot(dx, dy) || 1;
-          steerX += (dx / len) * 1.4;
-          steerY += (dy / len) * 1.4;
+          const dx = bestFood.f.x - c.x, dy = bestFood.f.y - c.y, len = Math.hypot(dx, dy) || 1;
+          steerX += (dx / len) * 1.4; steerY += (dy / len) * 1.4;
           c.state = '採食';
-          if (bestD < 12) {
+          if (bestD < 13) {
             c.energy = Math.min(c.maxEnergy, c.energy + bestFood.f.value);
             foods.splice(bestFood.idx, 1);
           }
         }
-      } else if (isTerr && dist(c.x, c.y, c.homeX, c.homeY) > 95) {
-        const dx = c.homeX - c.x;
-        const dy = c.homeY - c.y;
-        const len = Math.hypot(dx, dy) || 1;
-        steerX += (dx / len) * 1.1;
-        steerY += (dy / len) * 1.1;
+      } else if (isTerr && dist(c.x, c.y, c.homeX, c.homeY) > terrRadius) {
+        const dx = c.homeX - c.x, dy = c.homeY - c.y, len = Math.hypot(dx, dy) || 1;
+        steerX += (dx / len) * 1.1; steerY += (dy / len) * 1.1;
         c.state = '縄張り帰還';
       }
 
-      // 水中生物は水の中に戻る
       if (c.species === 'W' && !inWater) {
-        const dx = W * 0.48 - c.x;
-        const dy = H * 0.52 - c.y;
-        const len = Math.hypot(dx, dy) || 1;
-        steerX += (dx / len) * 2.0;
-        steerY += (dy / len) * 2.0;
+        const lake = nearestLake(c.x, c.y);
+        const dx = lake.x - c.x, dy = lake.y - c.y, len = Math.hypot(dx, dy) || 1;
+        steerX += (dx / len) * 2.1; steerY += (dy / len) * 2.1;
       }
 
-      // ランダム移動
       steerX += (Math.random() - 0.5) * 0.35;
       steerY += (Math.random() - 0.5) * 0.35;
 
       c.vx += steerX * 0.12;
       c.vy += steerY * 0.12;
       const spd = Math.hypot(c.vx, c.vy) || 1;
-      if (spd > maxSpeed) {
-        c.vx = (c.vx / spd) * maxSpeed;
-        c.vy = (c.vy / spd) * maxSpeed;
-      }
-      c.x += c.vx;
-      c.y += c.vy;
+      if (spd > maxSpeed) { c.vx = (c.vx / spd) * maxSpeed; c.vy = (c.vy / spd) * maxSpeed; }
+      c.x += c.vx; c.y += c.vy;
 
-      // 画面端バウンド
-      if (c.x < 16) { c.x = 16; c.vx *= -1; }
-      if (c.x > W - 16) { c.x = W - 16; c.vx *= -1; }
-      if (c.y < 16) { c.y = 16; c.vy *= -1; }
-      if (c.y > H - 16) { c.y = H - 16; c.vy *= -1; }
+      if (c.x < 24) { c.x = 24; c.vx *= -1; }
+      if (c.x > WORLD_W - 24) { c.x = WORLD_W - 24; c.vx *= -1; }
+      if (c.y < 24) { c.y = 24; c.vy *= -1; }
+      if (c.y > WORLD_H - 24) { c.y = WORLD_H - 24; c.vy *= -1; }
 
-      // 繁殖（メンデル式遺伝＋突然変異）
-      if (c.energy > 72 && c.reproCooldown <= 0 && creatures.length < 130) {
+      if (c.energy > 72 && c.reproCooldown <= 0 && creatures.length < 360) {
         let mate = null;
         for (let k = 0; k < creatures.length; k++) {
           const o = creatures[k];
-          if (o.id !== c.id && o.species === c.species && dist(c.x, c.y, o.x, o.y) < 55) {
-            mate = o;
-            break;
-          }
+          if (o.id !== c.id && o.species === c.species && dist(c.x, c.y, o.x, o.y) < 70) { mate = o; break; }
         }
         const partner = mate || c;
         const sR = inheritPair(c.genes.speed, partner.genes.speed, 'S', 's');
@@ -602,34 +618,24 @@
         const cR = inheritPair(c.genes.cann, partner.genes.cann, 'C', 'c');
         const vR = inheritPair(c.genes.size, partner.genes.size, 'V', 'v');
 
-        const childGenes = {
-          speed: sR.pair,
-          atk: aR.pair,
-          terr: tR.pair,
-          cann: cR.pair,
-          size: vR.pair
-        };
-        const child = createCreature(c.species, c.x + (Math.random() - 0.5) * 18, c.y + (Math.random() - 0.5) * 18, Math.max(c.gen, partner.gen) + 1, childGenes);
+        const childGenes = { speed: sR.pair, atk: aR.pair, terr: tR.pair, cann: cR.pair, size: vR.pair };
+        const child = createCreature(c.species, c.x + (Math.random() - 0.5) * 20, c.y + (Math.random() - 0.5) * 20, Math.max(c.gen, partner.gen) + 1, childGenes);
         creatures.push(child);
         c.energy -= 32;
         c.reproCooldown = 260;
         spawnParticles(child.x, child.y, '#fde047', 6);
         if (sR.mutated || aR.mutated || tR.mutated || cR.mutated || vR.mutated) {
-          addLog(`${SPECIES[child.species].short}#${child.id} に突然変異が発生 (第${child.gen}世代)`, 'mutation');
+          addLog(`${SPECIES[child.species].short}#${child.id} に突然変異 (第${child.gen}世代)`, 'mutation');
         }
       }
     }
 
-    // パーティクル更新
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
-      p.x += p.vx;
-      p.y += p.vy;
-      p.life--;
+      p.x += p.vx; p.y += p.vy; p.life--;
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    // 統計記録
     if (tickCount % 60 === 0) {
       const counts = { A: 0, B: 0, H: 0, W: 0 };
       for (const c of creatures) counts[c.species]++;
@@ -640,49 +646,75 @@
     }
   }
 
-  function drawWorld() {
-    // 陸地背景
-    ctx.fillStyle = '#18241d';
-    ctx.fillRect(0, 0, W, H);
-
-    // 湖（水域）描画
-    ctx.save();
-    ctx.beginPath();
-    const cx = W * 0.48;
-    const cy = H * 0.52;
-    const rx = Math.min(W, H) * 0.30;
-    const ry = Math.min(W, H) * 0.22;
-    for (let a = 0; a <= Math.PI * 2 + 0.05; a += 0.08) {
-      const wobble = Math.sin(a * 3 + 0.5) * 0.14;
+  function drawLakePath(targetCtx, lake) {
+    targetCtx.beginPath();
+    const cos = Math.cos(lake.rot), sin = Math.sin(lake.rot);
+    for (let a = 0; a <= Math.PI * 2 + 0.06; a += 0.08) {
+      const wobble = Math.sin(a * 3) * 0.12;
       const rFactor = Math.sqrt(1 + wobble);
-      const px = cx + Math.cos(a) * rx * rFactor;
-      const py = cy + Math.sin(a) * ry * rFactor;
-      if (a === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+      const lx = Math.cos(a) * lake.rx * rFactor;
+      const ly = Math.sin(a) * lake.ry * rFactor;
+      const px = lake.x + lx * cos - ly * sin;
+      const py = lake.y + lx * sin + ly * cos;
+      if (a === 0) targetCtx.moveTo(px, py);
+      else targetCtx.lineTo(px, py);
     }
-    ctx.closePath();
-    ctx.fillStyle = '#0e3547';
-    ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = 'rgba(14, 116, 144, 0.35)';
-    ctx.stroke();
-    ctx.restore();
+    targetCtx.closePath();
+  }
 
-    // エサ（草・水草）
+  function drawWorld() {
+    ctx.fillStyle = '#090f15';
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    ctx.save();
+    ctx.translate(viewW * 0.5, viewH * 0.5);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-camX, -camY);
+
+    // ワールド地形
+    ctx.fillStyle = '#18241d';
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // グリッド線（広さの目安）
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx <= WORLD_W; gx += 200) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, WORLD_H); ctx.stroke();
+    }
+    for (let gy = 0; gy <= WORLD_H; gy += 200) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(WORLD_W, gy); ctx.stroke();
+    }
+
+    // 複数の湖
+    for (const lake of LAKES) {
+      drawLakePath(ctx, lake);
+      ctx.fillStyle = '#0e3547';
+      ctx.fill();
+      ctx.lineWidth = 12;
+      ctx.strokeStyle = 'rgba(14, 116, 144, 0.35)';
+      ctx.stroke();
+    }
+
+    // ワールド境界
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
+
+    // エサ
     for (const f of foods) {
       ctx.beginPath();
-      ctx.arc(f.x, f.y, f.type === 'grass' ? 3.2 : 2.8, 0, Math.PI * 2);
+      ctx.arc(f.x, f.y, f.type === 'grass' ? 4.2 : 3.8, 0, Math.PI * 2);
       ctx.fillStyle = f.type === 'grass' ? '#4ade80' : '#38bdf8';
       ctx.fill();
     }
 
-    // 縄張りエリア（うっすら表示）
+    // 縄張り円
     for (const c of creatures) {
       if ((c.species === 'A' || c.species === 'B') && hasDom(c.genes.terr, 'T')) {
         ctx.beginPath();
-        ctx.arc(c.homeX, c.homeY, 95, 0, Math.PI * 2);
+        ctx.arc(c.homeX, c.homeY, 180, 0, Math.PI * 2);
         ctx.strokeStyle = c.species === 'A' ? 'rgba(239,68,68,0.14)' : 'rgba(245,158,11,0.14)';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 2;
         ctx.stroke();
       }
     }
@@ -690,74 +722,88 @@
     // 生き物
     for (const c of creatures) {
       const isBig = hasDom(c.genes.size, 'V');
-      const r = isBig ? 8.5 : 6.2;
+      const r = isBig ? 10 : 7.2;
       const ang = Math.atan2(c.vy, c.vx);
 
       ctx.save();
       ctx.translate(c.x, c.y);
       if (c.id === selectedId) {
-        ctx.beginPath();
-        ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, r + 8, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.stroke();
       }
       ctx.rotate(ang);
       ctx.fillStyle = c.hitFlash > 0 ? '#ffffff' : SPECIES[c.species].color;
 
       if (c.species === 'A') {
         ctx.beginPath();
-        ctx.moveTo(r + 2, 0);
-        ctx.lineTo(-r, -r * 0.8);
-        ctx.lineTo(-r * 0.5, 0);
-        ctx.lineTo(-r, r * 0.8);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(r + 3, 0); ctx.lineTo(-r, -r * 0.8); ctx.lineTo(-r * 0.5, 0); ctx.lineTo(-r, r * 0.8);
+        ctx.closePath(); ctx.fill();
       } else if (c.species === 'B') {
         ctx.beginPath();
-        ctx.moveTo(r + 1, 0);
-        ctx.lineTo(0, -r * 0.85);
-        ctx.lineTo(-r - 1, 0);
-        ctx.lineTo(0, r * 0.85);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(r + 2, 0); ctx.lineTo(0, -r * 0.85); ctx.lineTo(-r - 2, 0); ctx.lineTo(0, r * 0.85);
+        ctx.closePath(); ctx.fill();
       } else {
-        ctx.beginPath();
-        ctx.ellipse(0, 0, r * 1.1, r * 0.78, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.ellipse(0, 0, r * 1.1, r * 0.78, 0, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
     }
 
-    // パーティクル
     for (const p of particles) {
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
-      ctx.fillRect(p.x, p.y, 3, 3);
+      ctx.fillRect(p.x, p.y, 5, 5);
     }
     ctx.globalAlpha = 1;
+    ctx.restore();
+
+    drawMinimap();
+  }
+
+  function drawMinimap() {
+    const mw = miniCanvas.width, mh = miniCanvas.height;
+    const sx = mw / WORLD_W, sy = mh / WORLD_H;
+
+    miniCtx.fillStyle = '#18241d';
+    miniCtx.fillRect(0, 0, mw, mh);
+
+    miniCtx.save();
+    miniCtx.scale(sx, sy);
+    for (const lake of LAKES) {
+      drawLakePath(miniCtx, lake);
+      miniCtx.fillStyle = '#0e3547';
+      miniCtx.fill();
+    }
+    for (const c of creatures) {
+      miniCtx.fillStyle = SPECIES[c.species].color;
+      miniCtx.fillRect(c.x - 14, c.y - 14, 28, 28);
+    }
+    miniCtx.restore();
+
+    // 現在のカメラ枠
+    const topLeft = screenToWorld(0, 0);
+    const botRight = screenToWorld(viewW, viewH);
+    miniCtx.strokeStyle = '#ffffff';
+    miniCtx.lineWidth = 1.5;
+    miniCtx.strokeRect(
+      topLeft.x * sx, topLeft.y * sy,
+      (botRight.x - topLeft.x) * sx, (botRight.y - topLeft.y) * sy
+    );
   }
 
   function drawChart() {
-    const w = chartCanvas.width;
-    const h = chartCanvas.height;
+    const w = chartCanvas.width, h = chartCanvas.height;
     chartCtx.clearRect(0, 0, w, h);
     if (history.length < 2) return;
-
-    let maxVal = 30;
-    for (const pt of history) {
-      maxVal = Math.max(maxVal, pt.A, pt.B, pt.H, pt.W);
-    }
-    const keys = ['A', 'B', 'H', 'W'];
-    for (const k of keys) {
+    let maxVal = 40;
+    for (const pt of history) maxVal = Math.max(maxVal, pt.A, pt.B, pt.H, pt.W);
+    for (const k of ['A', 'B', 'H', 'W']) {
       chartCtx.beginPath();
       chartCtx.strokeStyle = SPECIES[k].color;
       chartCtx.lineWidth = 1.6;
       history.forEach((pt, idx) => {
         const x = (idx / (history.length - 1)) * w;
         const y = h - (pt[k] / maxVal) * (h - 8) - 4;
-        if (idx === 0) chartCtx.moveTo(x, y);
-        else chartCtx.lineTo(x, y);
+        if (idx === 0) chartCtx.moveTo(x, y); else chartCtx.lineTo(x, y);
       });
       chartCtx.stroke();
     }
@@ -771,9 +817,7 @@
     const insp = document.getElementById('inspector');
     const c = creatures.find(x => x.id === selectedId);
     if (!c) {
-      if (selectedId !== null) {
-        insp.innerHTML = '選択した個体は死亡しました。別の個体をクリックしてください。';
-      }
+      if (selectedId !== null) insp.innerHTML = '選択した個体は死亡しました。';
       return;
     }
     const g = c.genes;
@@ -792,22 +836,59 @@
     `;
   }
 
-  // クリックで個体選択
-  canvas.addEventListener('click', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    let best = null;
-    let bestD = 24;
-    for (const c of creatures) {
-      const d = dist(mx, my, c.x, c.y);
-      if (d < bestD) { bestD = d; best = c; }
+  // ドラッグ移動＆クリック選択
+  let dragging = false, dragStartX = 0, dragStartY = 0, moved = false;
+  canvas.addEventListener('mousedown', (e) => {
+    dragging = true; moved = false;
+    dragStartX = e.clientX; dragStartY = e.clientY;
+    canvas.classList.add('dragging');
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
+    if (Math.hypot(dx, dy) > 4) moved = true;
+    camX -= dx / zoom; camY -= dy / zoom;
+    dragStartX = e.clientX; dragStartY = e.clientY;
+    clampCamera();
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    canvas.classList.remove('dragging');
+    if (!moved) {
+      const wpos = screenToWorld(e.clientX, e.clientY);
+      let best = null, bestD = 30;
+      for (const c of creatures) {
+        const d = dist(wpos.x, wpos.y, c.x, c.y);
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      selectedId = best ? best.id : null;
+      updateHUD();
     }
-    selectedId = best ? best.id : null;
-    updateHUD();
   });
 
-  // UI操作
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const before = screenToWorld(e.clientX, e.clientY);
+    zoom *= e.deltaY < 0 ? 1.15 : 0.87;
+    clampCamera();
+    const after = screenToWorld(e.clientX, e.clientY);
+    camX += before.x - after.x;
+    camY += before.y - after.y;
+    clampCamera();
+  }, { passive: false });
+
+  miniCanvas.addEventListener('click', (e) => {
+    const rect = miniCanvas.getBoundingClientRect();
+    camX = ((e.clientX - rect.left) / rect.width) * WORLD_W;
+    camY = ((e.clientY - rect.top) / rect.height) * WORLD_H;
+    clampCamera();
+  });
+
+  const keys = new Set();
+  window.addEventListener('keydown', (e) => keys.add(e.key.toLowerCase()));
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+
   const speedBtns = ['btn-pause', 'btn-1x', 'btn-2x', 'btn-5x'];
   function setActive(id) {
     speedBtns.forEach(b => document.getElementById(b).classList.toggle('active', b === id));
@@ -817,10 +898,18 @@
   document.getElementById('btn-2x').onclick = () => { paused = false; simSpeed = 2; setActive('btn-2x'); };
   document.getElementById('btn-5x').onclick = () => { paused = false; simSpeed = 5; setActive('btn-5x'); };
   document.getElementById('btn-reset').onclick = () => { init(); updateHUD(); };
+  document.getElementById('btn-center').onclick = () => { camX = WORLD_W * 0.5; camY = WORLD_H * 0.5; zoom = 0.36; clampCamera(); };
   document.getElementById('btn-hide').onclick = () => document.getElementById('sidebar').classList.add('collapsed');
   document.getElementById('btn-show').onclick = () => document.getElementById('sidebar').classList.remove('collapsed');
 
   function loop() {
+    const pan = 14 / zoom;
+    if (keys.has('arrowleft') || keys.has('a')) camX -= pan;
+    if (keys.has('arrowright') || keys.has('d')) camX += pan;
+    if (keys.has('arrowup') || keys.has('w')) camY -= pan;
+    if (keys.has('arrowdown') || keys.has('s')) camY += pan;
+    if (keys.size) clampCamera();
+
     if (!paused) {
       for (let i = 0; i < simSpeed; i++) step();
     }
@@ -829,6 +918,7 @@
   }
 
   init();
+  clampCamera();
   updateHUD();
   loop();
 })();
