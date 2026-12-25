@@ -7,13 +7,9 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    background: #0d131a;
-    color: #e6edf3;
+    background: #0d131a; color: #e6edf3;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif;
-    overflow: hidden;
-    height: 100vh;
-    width: 100vw;
-    user-select: none;
+    overflow: hidden; height: 100vh; width: 100vw; user-select: none;
   }
   canvas#world { display: block; width: 100vw; height: 100vh; cursor: grab; }
   canvas#world.dragging { cursor: grabbing; }
@@ -127,7 +123,7 @@
 <div class="legend">
   <div class="legend-item"><span class="dot" style="background:#d946ef"></span>頂点捕食者（捕食者を狩る）</div>
   <div class="legend-item"><span class="dot" style="background:#ef4444"></span>草食捕食者（草食だけ）</div>
-  <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>魚食捕食者（魚だけ）</div>
+  <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>魚食捕食者（深場ダイブOK）</div>
   <div class="legend-item"><span class="dot" style="background:#22c55e"></span>草食</div>
   <div class="legend-item"><span class="dot" style="background:#06b6d4"></span>魚（深場OK）</div>
   <div class="legend-item"><span class="dot" style="background:#fb7185"></span>肉</div>
@@ -161,11 +157,10 @@
     { x: 760,  y: 1480, rx: 280, ry: 180, rot: -0.15 }
   ];
 
-  // 捕食者の縄張り（巣の拠点）
   const TERRITORIES = {
     X: [ { x: 1400, y: 950, r: 340 } ],
     A: [ { x: 1380, y: 390, r: 310 }, { x: 1320, y: 1520, r: 310 } ],
-    B: [ { x: 680, y: 620, r: 460 }, { x: 1950, y: 1220, r: 500 } ]
+    B: [ { x: 680, y: 620, r: 500 }, { x: 1950, y: 1220, r: 540 } ]
   };
 
   const SPECIES = {
@@ -335,11 +330,11 @@
       do { x = h.x + (Math.random() - 0.5) * 260; y = h.y + (Math.random() - 0.5) * 260; } while (getWaterZone(x, y) === 'deep');
       creatures.push(createCreature('A', x, y, 1, null, h));
     }
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 18; i++) {
       const h = TERRITORIES.B[i % TERRITORIES.B.length];
       const ang = Math.random() * Math.PI * 2;
-      const x = h.x + Math.cos(ang) * (h.r * 0.85);
-      const y = h.y + Math.sin(ang) * (h.r * 0.65);
+      const x = h.x + Math.cos(ang) * (h.r * 0.75);
+      const y = h.y + Math.sin(ang) * (h.r * 0.55);
       creatures.push(createCreature('B', x, y, 1, null, h));
     }
     for (let i = 0; i < 90; i++) {
@@ -353,7 +348,7 @@
       const r = Math.random() * 0.85;
       creatures.push(createCreature('W', lake.x + Math.cos(ang) * lake.rx * r, lake.y + Math.sin(ang) * lake.ry * r));
     }
-    addLog('捕食者の「帰巣して子どもを作る」ルールを開始。');
+    addLog('魚食捕食者の深場ダイブを解禁しました。');
   }
 
   function step() {
@@ -375,7 +370,7 @@
       }
     }
 
-    const vision2 = 195 * 195;
+    const vision2 = 210 * 210;
 
     for (let i = creatures.length - 1; i >= 0; i--) {
       const c = creatures[i];
@@ -391,7 +386,7 @@
       const isBig = hasDom(c.genes.size, 'V');
       const zone = getWaterZone(c.x, c.y);
 
-      const maxPop = c.species === 'X' ? 24 : (isPred ? 44 : 170);
+      const maxPop = c.species === 'X' ? 24 : (isPred ? 46 : 170);
       const reproE = isPred ? 72 : 70;
       const readyToRepro = (c.energy > reproE && c.reproCooldown <= 0 && counts[c.species] < maxPop && creatures.length < 350);
 
@@ -401,6 +396,10 @@
       if (c.species === 'W') {
         if (zone === 'land') { maxSpeed *= 0.4; c.hp -= 0.22; }
         else if (zone === 'deep') maxSpeed *= 1.25;
+      } else if (c.species === 'B') {
+        // 魚食捕食者は深場OK（ただし少し鈍足＆少し消耗）
+        if (zone === 'deep') { maxSpeed *= 0.85; energyCost += 0.014; }
+        else if (zone === 'shallow') { maxSpeed *= 0.92; }
       } else {
         if (zone === 'deep') {
           const lake = nearestLake(c.x, c.y);
@@ -427,9 +426,8 @@
       c.state = '探索';
       const hdx = c.homeX - c.x, hdy = c.homeY - c.y;
       const hd2 = hdx * hdx + hdy * hdy;
-      const nestRadius = isPred ? Math.min(c.homeR * 0.55, 160) : 9999;
+      const nestRadius = isPred ? Math.min(c.homeR * 0.55, 170) : 9999;
 
-      // 捕食者はエネルギーがたまったら自分の縄張りへ帰って子どもを作る
       if (isPred && readyToRepro && hd2 > nestRadius * nestRadius) {
         const hlen = Math.sqrt(hd2) || 1;
         steerX += (hdx / hlen) * 2.2;
@@ -450,7 +448,7 @@
             let isPrey = false;
             if (c.species === 'X') isPrey = (o.species === 'A' || o.species === 'B');
             else if (c.species === 'A') isPrey = (o.species === 'H');
-            else if (c.species === 'B') isPrey = (o.species === 'W' && getWaterZone(o.x, o.y) !== 'deep');
+            else if (c.species === 'B') isPrey = (o.species === 'W'); // 深場の魚も狙える
 
             const isCann = (o.species === c.species && canCann && c.energy < 30 && o.hp < c.hp * 0.8);
             if ((isPrey || isCann) && d2 < targetDist2) { targetPrey = o; targetDist2 = d2; }
@@ -475,8 +473,8 @@
           c.state = '逃走';
         } else if (targetPrey) {
           const dx = targetPrey.x - c.x, dy = targetPrey.y - c.y, len = Math.hypot(dx, dy) || 1;
-          steerX += (dx / len) * 1.8; steerY += (dy / len) * 1.8;
-          c.state = (targetPrey.species === c.species) ? '共食い' : '追跡';
+          steerX += (dx / len) * 1.85; steerY += (dy / len) * 1.85;
+          c.state = (targetPrey.species === c.species) ? '共食い' : (c.species === 'B' && zone === 'deep' ? '深場狩猟' : '追跡');
 
           const atkRange = isBig ? 18 : 14;
           if (targetDist2 < atkRange * atkRange) {
@@ -484,7 +482,7 @@
             targetPrey.hp -= dmg * 0.14;
             targetPrey.hitFlash = 5;
             if (targetPrey.hp <= 0) {
-              c.energy = Math.min(c.maxEnergy, c.energy + 42);
+              c.energy = Math.min(c.maxEnergy, c.energy + 44);
               c.kills++;
               if (targetPrey.species === c.species) addLog(`${SPECIES[c.species].short}#${c.id} が共食い`, 'cannibal');
             }
@@ -536,7 +534,6 @@
       if (c.y < 24) { c.y = 24; c.vy *= -1; }
       if (c.y > WORLD_H - 24) { c.y = WORLD_H - 24; c.vy *= -1; }
 
-      // 繁殖処理：捕食者は縄張りの巣エリア内で子どもを作る
       if (readyToRepro && (!isPred || hd2 <= nestRadius * nestRadius)) {
         let mate = null;
         for (let k = 0; k < creatures.length; k++) {
@@ -613,7 +610,6 @@
     ctx.fillStyle = '#18241d';
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // 捕食者の勢力圏＋中心の巣（出産エリア）
     for (const sp of ['X', 'A', 'B']) {
       for (const t of TERRITORIES[sp]) {
         ctx.beginPath();
@@ -624,8 +620,7 @@
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // 出産用の巣マーカー（点線円）
-        const nestR = Math.min(t.r * 0.55, 160);
+        const nestR = Math.min(t.r * 0.55, 170);
         ctx.save();
         ctx.setLineDash([8, 6]);
         ctx.beginPath();
