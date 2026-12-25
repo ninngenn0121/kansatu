@@ -1,44 +1,837 @@
-<generate_web_app>
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>生態系進化シミュレーター</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d131a;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+  }
+  canvas#world {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: crosshair;
+  }
+  .hud-top {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    background: rgba(15, 23, 32, 0.78);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13px;
+    z-index: 10;
+  }
+  .hud-top button {
+    background: #1f2b38;
+    color: #e6edf3;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .hud-top button:hover { background: #2c3d50; }
+  .hud-top button.active { background: #2563eb; border-color: #60a5fa; }
+  .stat-pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    font-variant-numeric: tabular-nums;
+  }
+  .sidebar {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    width: 280px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    background: rgba(15, 23, 32, 0.82);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 12px;
+    font-size: 12px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .panel-title {
+    font-weight: 700;
+    font-size: 12px;
+    color: #93c5fd;
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  canvas#chart {
+    width: 100%;
+    height: 90px;
+    background: rgba(0, 0, 0, 0.28);
+    border-radius: 6px;
+    display: block;
+  }
+  .inspector-box {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 6px;
+    padding: 8px;
+    line-height: 1.5;
+  }
+  .gene-tag {
+    display: inline-block;
+    background: rgba(59, 130, 246, 0.2);
+    border: 1px solid rgba(96, 165, 250, 0.4);
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin: 2px 3px 2px 0;
+    font-family: monospace;
+    font-size: 11px;
+  }
+  .log-list {
+    max-height: 150px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+    color: #cbd5e1;
+  }
+  .log-item {
+    padding: 3px 6px;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 4px;
+    border-left: 2px solid #64748b;
+  }
+  .log-item.cannibal { border-left-color: #f43f5e; }
+  .log-item.mutation { border-left-color: #a855f7; }
+  .log-item.territory { border-left-color: #f59e0b; }
+  .legend {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    display: flex;
+    gap: 12px;
+    background: rgba(15, 23, 32, 0.78);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    z-index: 10;
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .toggle-btn {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    z-index: 11;
+    display: none;
+    background: rgba(15, 23, 32, 0.85);
+    color: #e6edf3;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 8px;
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .sidebar.collapsed { display: none; }
+  .sidebar.collapsed + .toggle-btn { display: block; }
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
 
-Create a single-file HTML/CSS/JavaScript ecosystem evolution simulation game optimized for immediate deployment as a static site (index.html) on GitHub and Render.
+<div class="hud-top">
+  <button id="btn-pause">一時停止</button>
+  <button id="btn-1x" class="active">1x</button>
+  <button id="btn-2x">2x</button>
+  <button id="btn-5x">5x</button>
+  <button id="btn-reset">リセット</button>
+  <span class="stat-pill">経過: <span id="stat-day">0</span>日</span>
+  <span class="stat-pill">最大世代: <span id="stat-gen">1</span></span>
+  <span class="stat-pill">総数: <span id="stat-pop">0</span></span>
+</div>
 
-Theme & Purpose:
-An observation-focused ("god's eye view") natural selection and ecosystem simulation where 4 species coexist, hunt, flee, fight over territory, cannibalize when starving, and evolve using Mendelian genetics (3:1 dominant/recessive phenotype expression with occasional mutations).
+<div class="sidebar" id="sidebar">
+  <div>
+    <div class="panel-title">
+      <span>個体数の推移</span>
+      <button id="btn-hide" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:11px;">閉じる</button>
+    </div>
+    <canvas id="chart" width="256" height="90"></canvas>
+  </div>
 
-UI & Layout (Japanese UI):
-- Full-viewport responsive dark-nature themed canvas (land, water pond/river zones, growing grass patches).
-- Clean, semi-transparent glassmorphic HUD overlay:
-  - Top bar: Simulation speed controls (一時停止 / 1x / 2x / 5x), Reset button, Current Generation / Elapsed Days, Total Population.
-  - Right sidebar (collapsible):
-    1. Live population trend mini-graph (Canvas chart showing counts of 動物A, 動物B, 草食, 水中生物 over time).
-    2. Selected creature inspector: clicking any creature highlights it and displays its Species, Generation, HP, Energy/Hunger, Kills, State (探索/追跡/逃走/縄張り防衛/共食い), and Mendelian genotypes (e.g., 速度 `Ss`, 攻撃 `Aa`, 縄張り `Tt`, 共食い `Cc`, 水適応 `Ww`).
-    3. Recent evolution/ecosystem event log (e.g., "共食いが発生", "突然変異で新形質誕生", "縄張り争い").
-- Bottom subtle legend showing the 4 species colors/shapes.
+  <div>
+    <div class="panel-title"><span>選択中の個体（クリックで選択）</span></div>
+    <div class="inspector-box" id="inspector">
+      画面上の生き物をクリックすると、ステータスと遺伝子（メンデル式）が表示されます。
+    </div>
+  </div>
 
-Environment:
-- Procedural organic map with land areas and water areas (a large central/offset lake or river).
-- Grass (草) grows naturally on land near water and slowly regenerates.
-- Algae/plankton (水草) grows in water.
+  <div>
+    <div class="panel-title"><span>生態・進化ログ</span></div>
+    <div class="log-list" id="logs"></div>
+  </div>
+</div>
+<button class="toggle-btn" id="btn-show">パネルを開く</button>
 
-Species (4 types):
-1. 動物A (捕食者A - Crimson triangles/arrows): Apex predator, hunts 草食, can fight 動物B, capable of cannibalism when starving.
-2. 動物B (捕食者B - Amber/Orange diamonds): Rival predator, hunts 草食 & shallow 水中生物, fights 動物A, capable of cannibalism when starving.
-3. 草食 (草食動物 - Emerald green circles): Eats land grass, flees from predators, reproduces rapidly if fed.
-4. 水中生物 (Cyan teardrops/ovals): Lives in water, eats water algae, moves fast in water and very slow/damaged on land unless mutated with water/land adaptation.
+<div class="legend">
+  <div class="legend-item"><span class="dot" style="background:#ef4444"></span>動物A（捕食者）</div>
+  <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>動物B（捕食者）</div>
+  <div class="legend-item"><span class="dot" style="background:#22c55e"></span>草食</div>
+  <div class="legend-item"><span class="dot" style="background:#06b6d4"></span>水中生物</div>
+</div>
 
-Genetics (Mendelian Inheritance):
-Each creature has 2 alleles (dominant uppercase / recessive lowercase) per trait:
-- Speed (`S` / `s`): `S_` = fast (higher energy cost), `ss` = slow (low energy cost).
-- Attack (`A` / `a`): `A_` = strong attack, `aa` = weaker attack.
-- Territory (`T` / `t`): `T_` = territorial (remembers home center, displays a faint translucent circle around home, attacks intruders of same/other species near home), `tt` = nomadic wanderer.
-- Cannibalism (`C` / `c`): `C_` = will eat smaller/weaker same-species when hunger < 35%, `cc` = never cannibalizes.
-- Size/Vitality (`V` / `v`): `V_` = larger body & more max HP, `vv` = smaller & nimbler.
-When two creatures of the same species reproduce (or a creature reproduces asexually if no mate nearby to prevent instant extinction), offspring inherit 1 allele randomly from each parent (producing the 3:1 dominant/recessive phenotype ratio for Aa x Aa), with a small mutation chance (e.g., 5%) flipping an allele.
+<script>
+(() => {
+  const canvas = document.getElementById('world');
+  const ctx = canvas.getContext('2d');
+  const chartCanvas = document.getElementById('chart');
+  const chartCtx = chartCanvas.getContext('2d');
 
-Gameplay/Behavior Mechanics:
-- Smooth steering behaviors: seek food/prey, flee stronger predators, return to/defend territory if territorial (`T_`), wander.
-- Visual feedback: faint territory rings for territorial creatures, brief hit flashes when attacking/eating, subtle particles on death/reproduction/mutation.
-- Prevent instant total extinction via sensible energy costs and slow automatic respawning of grass/algae.
+  let W = window.innerWidth;
+  let H = window.innerHeight;
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
 
-Ensure all CSS and JavaScript are embedded inside a single, clean, well-commented HTML file with zero external dependencies so it runs directly as index.html on GitHub/Render.
-</generate_web_app>
+  const SPECIES = {
+    A: { name: '動物A（捕食者）', color: '#ef4444', short: '動物A' },
+    B: { name: '動物B（捕食者）', color: '#f59e0b', short: '動物B' },
+    H: { name: '草食動物', color: '#22c55e', short: '草食' },
+    W: { name: '水中生物', color: '#06b6d4', short: '水中' }
+  };
+
+  let simSpeed = 1;
+  let paused = false;
+  let tickCount = 0;
+  let maxGen = 1;
+  let creatures = [];
+  let foods = [];
+  let particles = [];
+  let history = [];
+  let selectedId = null;
+  let nextId = 1;
+
+  // 湖（水域）の判定
+  function isWater(x, y) {
+    const cx = W * 0.48;
+    const cy = H * 0.52;
+    const rx = Math.min(W, H) * 0.30;
+    const ry = Math.min(W, H) * 0.22;
+    const dx = (x - cx) / rx;
+    const dy = (y - cy) / ry;
+    const wobble = Math.sin(Math.atan2(dy, dx) * 3 + 0.5) * 0.14;
+    return (dx * dx + dy * dy) < (1 + wobble);
+  }
+
+  function addLog(text, type = '') {
+    const el = document.getElementById('logs');
+    const div = document.createElement('div');
+    div.className = 'log-item ' + type;
+    const day = Math.floor(tickCount / 120);
+    div.textContent = `[${day}日] ${text}`;
+    el.prepend(div);
+    while (el.children.length > 35) el.removeChild(el.lastChild);
+  }
+
+  function randomAllele(dom, rec) {
+    return Math.random() < 0.5 ? dom : rec;
+  }
+
+  function makeRandomGenes(species) {
+    if (species === 'A') {
+      return {
+        speed: [randomAllele('S', 's'), randomAllele('S', 's')],
+        atk: [randomAllele('A', 'a'), randomAllele('A', 'a')],
+        terr: [randomAllele('T', 't'), randomAllele('T', 't')],
+        cann: [randomAllele('C', 'c'), randomAllele('C', 'c')],
+        size: [randomAllele('V', 'v'), randomAllele('V', 'v')]
+      };
+    }
+    if (species === 'B') {
+      return {
+        speed: [randomAllele('S', 's'), randomAllele('S', 's')],
+        atk: [randomAllele('A', 'a'), randomAllele('A', 'a')],
+        terr: [randomAllele('T', 't'), randomAllele('T', 't')],
+        cann: [randomAllele('C', 'c'), randomAllele('C', 'c')],
+        size: [randomAllele('V', 'v'), randomAllele('V', 'v')]
+      };
+    }
+    return {
+      speed: [randomAllele('S', 's'), randomAllele('S', 's')],
+      atk: ['a', 'a'],
+      terr: [Math.random() < 0.25 ? 'T' : 't', 't'],
+      cann: ['c', 'c'],
+      size: [randomAllele('V', 'v'), randomAllele('V', 'v')]
+    };
+  }
+
+  // メンデルの法則：両親から対立遺伝子を1つずつ受け継ぐ（突然変異あり）
+  function inheritPair(p1, p2, dom, rec, mutRate = 0.05) {
+    let a1 = p1[Math.random() < 0.5 ? 0 : 1];
+    let a2 = p2[Math.random() < 0.5 ? 0 : 1];
+    let mutated = false;
+    if (Math.random() < mutRate) { a1 = (a1 === dom) ? rec : dom; mutated = true; }
+    if (Math.random() < mutRate) { a2 = (a2 === dom) ? rec : dom; mutated = true; }
+    return { pair: [a1, a2], mutated };
+  }
+
+  function hasDom(pair, dom) {
+    return pair[0] === dom || pair[1] === dom;
+  }
+
+  function createCreature(species, x, y, gen = 1, genes = null) {
+    const g = genes || makeRandomGenes(species);
+    const isBig = hasDom(g.size, 'V');
+    const maxHp = isBig ? 120 : 80;
+    const c = {
+      id: nextId++,
+      species,
+      x, y,
+      vx: (Math.random() - 0.5) * 2,
+      vy: (Math.random() - 0.5) * 2,
+      gen,
+      genes: g,
+      hp: maxHp,
+      maxHp,
+      energy: 75,
+      maxEnergy: 100,
+      age: 0,
+      kills: 0,
+      homeX: x,
+      homeY: y,
+      state: '探索',
+      hitFlash: 0,
+      reproCooldown: 180 + Math.random() * 120
+    };
+    if (gen > maxGen) maxGen = gen;
+    return c;
+  }
+
+  function spawnFood(type = null) {
+    for (let i = 0; i < 12; i++) {
+      const x = 30 + Math.random() * (W - 60);
+      const y = 30 + Math.random() * (H - 60);
+      const w = isWater(x, y);
+      if (type === 'algae' && !w) continue;
+      if (type === 'grass' && w) continue;
+      foods.push({
+        x, y,
+        type: w ? 'algae' : 'grass',
+        value: w ? 28 : 30
+      });
+      return;
+    }
+  }
+
+  function spawnParticles(x, y, color, count = 6) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.5 + Math.random() * 2;
+      particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 24 + Math.random() * 14,
+        maxLife: 38,
+        color
+      });
+    }
+  }
+
+  function init() {
+    creatures = [];
+    foods = [];
+    particles = [];
+    history = [];
+    tickCount = 0;
+    maxGen = 1;
+    selectedId = null;
+    document.getElementById('logs').innerHTML = '';
+
+    for (let i = 0; i < 70; i++) spawnFood('grass');
+    for (let i = 0; i < 45; i++) spawnFood('algae');
+
+    // 初期配置
+    for (let i = 0; i < 10; i++) {
+      let x, y;
+      do { x = 60 + Math.random() * (W - 120); y = 60 + Math.random() * (H - 120); } while (isWater(x, y));
+      creatures.push(createCreature('A', x, y));
+    }
+    for (let i = 0; i < 10; i++) {
+      let x, y;
+      do { x = 60 + Math.random() * (W - 120); y = 60 + Math.random() * (H - 120); } while (isWater(x, y));
+      creatures.push(createCreature('B', x, y));
+    }
+    for (let i = 0; i < 28; i++) {
+      let x, y;
+      do { x = 60 + Math.random() * (W - 120); y = 60 + Math.random() * (H - 120); } while (isWater(x, y));
+      creatures.push(createCreature('H', x, y));
+    }
+    for (let i = 0; i < 22; i++) {
+      let x, y;
+      do { x = W * 0.25 + Math.random() * W * 0.5; y = H * 0.25 + Math.random() * H * 0.5; } while (!isWater(x, y));
+      creatures.push(createCreature('W', x, y));
+    }
+    addLog('生態系シミュレーションを開始しました。');
+  }
+
+  function dist(ax, ay, bx, by) {
+    return Math.hypot(ax - bx, ay - by);
+  }
+
+  function step() {
+    tickCount++;
+    if (tickCount % 18 === 0 && foods.length < 150) {
+      spawnFood(Math.random() < 0.38 ? 'algae' : 'grass');
+    }
+
+    for (let i = creatures.length - 1; i >= 0; i--) {
+      const c = creatures[i];
+      c.age++;
+      if (c.hitFlash > 0) c.hitFlash--;
+      if (c.reproCooldown > 0) c.reproCooldown--;
+
+      const isFast = hasDom(c.genes.speed, 'S');
+      const isStrong = hasDom(c.genes.atk, 'A');
+      const isTerr = hasDom(c.genes.terr, 'T');
+      const canCann = hasDom(c.genes.cann, 'C');
+      const isBig = hasDom(c.genes.size, 'V');
+      const inWater = isWater(c.x, c.y);
+
+      let maxSpeed = isFast ? 2.15 : 1.35;
+      let energyCost = (isFast ? 0.048 : 0.026) + (isBig ? 0.014 : 0);
+
+      if (c.species === 'W') {
+        if (inWater) {
+          maxSpeed *= 1.15;
+        } else {
+          maxSpeed *= 0.45;
+          c.hp -= 0.18; // 陸上では弱る
+        }
+      } else if (inWater) {
+        maxSpeed *= 0.65;
+      }
+
+      c.energy -= energyCost;
+      if (c.energy <= 0) {
+        c.energy = 0;
+        c.hp -= 0.28;
+      } else if (c.energy > 65 && c.hp < c.maxHp) {
+        c.hp += 0.08;
+      }
+
+      if (c.hp <= 0 || c.age > 3600) {
+        spawnParticles(c.x, c.y, SPECIES[c.species].color, 5);
+        creatures.splice(i, 1);
+        continue;
+      }
+
+      // 行動AI
+      let steerX = 0, steerY = 0;
+      c.state = '探索';
+      const vision = 135;
+
+      let targetPrey = null;
+      let targetDist = vision;
+      let threat = null;
+      let threatDist = vision;
+
+      for (let j = 0; j < creatures.length; j++) {
+        if (i === j) continue;
+        const o = creatures[j];
+        const d = dist(c.x, c.y, o.x, o.y);
+        if (d > vision) continue;
+
+        if (c.species === 'A' || c.species === 'B') {
+          const isPreySpecies = (o.species === 'H') || (c.species === 'B' && o.species === 'W');
+          const isRival = (c.species === 'A' && o.species === 'B') || (c.species === 'B' && o.species === 'A');
+          const isCannTarget = (o.species === c.species && canCann && c.energy < 38 && o.hp < c.hp * 0.9);
+
+          if ((isPreySpecies || isRival || isCannTarget) && d < targetDist) {
+            targetPrey = o;
+            targetDist = d;
+          }
+          if (isTerr && dist(o.x, o.y, c.homeX, c.homeY) < 95 && d < targetDist) {
+            targetPrey = o;
+            targetDist = d;
+            c.state = '縄張り防衛';
+          }
+        } else {
+          if (o.species === 'A' || o.species === 'B') {
+            if (d < threatDist) {
+              threat = o;
+              threatDist = d;
+            }
+          }
+        }
+      }
+
+      if (threat && (c.species === 'H' || c.species === 'W')) {
+        const dx = c.x - threat.x;
+        const dy = c.y - threat.y;
+        const len = Math.hypot(dx, dy) || 1;
+        steerX += (dx / len) * 2.2;
+        steerY += (dy / len) * 2.2;
+        c.state = '逃走';
+      } else if (targetPrey) {
+        const dx = targetPrey.x - c.x;
+        const dy = targetPrey.y - c.y;
+        const len = Math.hypot(dx, dy) || 1;
+        steerX += (dx / len) * 1.8;
+        steerY += (dy / len) * 1.8;
+        if (c.state !== '縄張り防衛') {
+          c.state = (targetPrey.species === c.species) ? '共食い' : '追跡';
+        }
+
+        // 攻撃判定
+        if (targetDist < (isBig ? 17 : 13)) {
+          const dmg = (isStrong ? 22 : 12) * (isBig ? 1.15 : 0.95);
+          targetPrey.hp -= dmg * 0.14;
+          targetPrey.hitFlash = 6;
+          if (targetPrey.hp <= 0) {
+            c.energy = Math.min(c.maxEnergy, c.energy + 45);
+            c.kills++;
+            if (targetPrey.species === c.species) {
+              addLog(`${SPECIES[c.species].short}#${c.id} が共食いで生存`, 'cannibal');
+            } else if (c.state === '縄張り防衛') {
+              addLog(`${SPECIES[c.species].short}#${c.id} が縄張り侵入者を撃退`, 'territory');
+            }
+          }
+        }
+      } else if (c.species === 'H' || c.species === 'W') {
+        // エサ探索
+        let bestFood = null;
+        let bestD = 140;
+        for (let fIdx = 0; fIdx < foods.length; fIdx++) {
+          const f = foods[fIdx];
+          if (c.species === 'W' && f.type !== 'algae') continue;
+          if (c.species === 'H' && f.type !== 'grass') continue;
+          const d = dist(c.x, c.y, f.x, f.y);
+          if (d < bestD) {
+            bestD = d;
+            bestFood = { f, idx: fIdx };
+          }
+        }
+        if (bestFood) {
+          const dx = bestFood.f.x - c.x;
+          const dy = bestFood.f.y - c.y;
+          const len = Math.hypot(dx, dy) || 1;
+          steerX += (dx / len) * 1.4;
+          steerY += (dy / len) * 1.4;
+          c.state = '採食';
+          if (bestD < 12) {
+            c.energy = Math.min(c.maxEnergy, c.energy + bestFood.f.value);
+            foods.splice(bestFood.idx, 1);
+          }
+        }
+      } else if (isTerr && dist(c.x, c.y, c.homeX, c.homeY) > 95) {
+        const dx = c.homeX - c.x;
+        const dy = c.homeY - c.y;
+        const len = Math.hypot(dx, dy) || 1;
+        steerX += (dx / len) * 1.1;
+        steerY += (dy / len) * 1.1;
+        c.state = '縄張り帰還';
+      }
+
+      // 水中生物は水の中に戻る
+      if (c.species === 'W' && !inWater) {
+        const dx = W * 0.48 - c.x;
+        const dy = H * 0.52 - c.y;
+        const len = Math.hypot(dx, dy) || 1;
+        steerX += (dx / len) * 2.0;
+        steerY += (dy / len) * 2.0;
+      }
+
+      // ランダム移動
+      steerX += (Math.random() - 0.5) * 0.35;
+      steerY += (Math.random() - 0.5) * 0.35;
+
+      c.vx += steerX * 0.12;
+      c.vy += steerY * 0.12;
+      const spd = Math.hypot(c.vx, c.vy) || 1;
+      if (spd > maxSpeed) {
+        c.vx = (c.vx / spd) * maxSpeed;
+        c.vy = (c.vy / spd) * maxSpeed;
+      }
+      c.x += c.vx;
+      c.y += c.vy;
+
+      // 画面端バウンド
+      if (c.x < 16) { c.x = 16; c.vx *= -1; }
+      if (c.x > W - 16) { c.x = W - 16; c.vx *= -1; }
+      if (c.y < 16) { c.y = 16; c.vy *= -1; }
+      if (c.y > H - 16) { c.y = H - 16; c.vy *= -1; }
+
+      // 繁殖（メンデル式遺伝＋突然変異）
+      if (c.energy > 72 && c.reproCooldown <= 0 && creatures.length < 130) {
+        let mate = null;
+        for (let k = 0; k < creatures.length; k++) {
+          const o = creatures[k];
+          if (o.id !== c.id && o.species === c.species && dist(c.x, c.y, o.x, o.y) < 55) {
+            mate = o;
+            break;
+          }
+        }
+        const partner = mate || c;
+        const sR = inheritPair(c.genes.speed, partner.genes.speed, 'S', 's');
+        const aR = inheritPair(c.genes.atk, partner.genes.atk, 'A', 'a');
+        const tR = inheritPair(c.genes.terr, partner.genes.terr, 'T', 't');
+        const cR = inheritPair(c.genes.cann, partner.genes.cann, 'C', 'c');
+        const vR = inheritPair(c.genes.size, partner.genes.size, 'V', 'v');
+
+        const childGenes = {
+          speed: sR.pair,
+          atk: aR.pair,
+          terr: tR.pair,
+          cann: cR.pair,
+          size: vR.pair
+        };
+        const child = createCreature(c.species, c.x + (Math.random() - 0.5) * 18, c.y + (Math.random() - 0.5) * 18, Math.max(c.gen, partner.gen) + 1, childGenes);
+        creatures.push(child);
+        c.energy -= 32;
+        c.reproCooldown = 260;
+        spawnParticles(child.x, child.y, '#fde047', 6);
+        if (sR.mutated || aR.mutated || tR.mutated || cR.mutated || vR.mutated) {
+          addLog(`${SPECIES[child.species].short}#${child.id} に突然変異が発生 (第${child.gen}世代)`, 'mutation');
+        }
+      }
+    }
+
+    // パーティクル更新
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life--;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // 統計記録
+    if (tickCount % 60 === 0) {
+      const counts = { A: 0, B: 0, H: 0, W: 0 };
+      for (const c of creatures) counts[c.species]++;
+      history.push(counts);
+      if (history.length > 100) history.shift();
+      drawChart();
+      updateHUD();
+    }
+  }
+
+  function drawWorld() {
+    // 陸地背景
+    ctx.fillStyle = '#18241d';
+    ctx.fillRect(0, 0, W, H);
+
+    // 湖（水域）描画
+    ctx.save();
+    ctx.beginPath();
+    const cx = W * 0.48;
+    const cy = H * 0.52;
+    const rx = Math.min(W, H) * 0.30;
+    const ry = Math.min(W, H) * 0.22;
+    for (let a = 0; a <= Math.PI * 2 + 0.05; a += 0.08) {
+      const wobble = Math.sin(a * 3 + 0.5) * 0.14;
+      const rFactor = Math.sqrt(1 + wobble);
+      const px = cx + Math.cos(a) * rx * rFactor;
+      const py = cy + Math.sin(a) * ry * rFactor;
+      if (a === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#0e3547';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(14, 116, 144, 0.35)';
+    ctx.stroke();
+    ctx.restore();
+
+    // エサ（草・水草）
+    for (const f of foods) {
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.type === 'grass' ? 3.2 : 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = f.type === 'grass' ? '#4ade80' : '#38bdf8';
+      ctx.fill();
+    }
+
+    // 縄張りエリア（うっすら表示）
+    for (const c of creatures) {
+      if ((c.species === 'A' || c.species === 'B') && hasDom(c.genes.terr, 'T')) {
+        ctx.beginPath();
+        ctx.arc(c.homeX, c.homeY, 95, 0, Math.PI * 2);
+        ctx.strokeStyle = c.species === 'A' ? 'rgba(239,68,68,0.14)' : 'rgba(245,158,11,0.14)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    // 生き物
+    for (const c of creatures) {
+      const isBig = hasDom(c.genes.size, 'V');
+      const r = isBig ? 8.5 : 6.2;
+      const ang = Math.atan2(c.vy, c.vx);
+
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      if (c.id === selectedId) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.rotate(ang);
+      ctx.fillStyle = c.hitFlash > 0 ? '#ffffff' : SPECIES[c.species].color;
+
+      if (c.species === 'A') {
+        ctx.beginPath();
+        ctx.moveTo(r + 2, 0);
+        ctx.lineTo(-r, -r * 0.8);
+        ctx.lineTo(-r * 0.5, 0);
+        ctx.lineTo(-r, r * 0.8);
+        ctx.closePath();
+        ctx.fill();
+      } else if (c.species === 'B') {
+        ctx.beginPath();
+        ctx.moveTo(r + 1, 0);
+        ctx.lineTo(0, -r * 0.85);
+        ctx.lineTo(-r - 1, 0);
+        ctx.lineTo(0, r * 0.85);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.1, r * 0.78, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // パーティクル
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 3, 3);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawChart() {
+    const w = chartCanvas.width;
+    const h = chartCanvas.height;
+    chartCtx.clearRect(0, 0, w, h);
+    if (history.length < 2) return;
+
+    let maxVal = 30;
+    for (const pt of history) {
+      maxVal = Math.max(maxVal, pt.A, pt.B, pt.H, pt.W);
+    }
+    const keys = ['A', 'B', 'H', 'W'];
+    for (const k of keys) {
+      chartCtx.beginPath();
+      chartCtx.strokeStyle = SPECIES[k].color;
+      chartCtx.lineWidth = 1.6;
+      history.forEach((pt, idx) => {
+        const x = (idx / (history.length - 1)) * w;
+        const y = h - (pt[k] / maxVal) * (h - 8) - 4;
+        if (idx === 0) chartCtx.moveTo(x, y);
+        else chartCtx.lineTo(x, y);
+      });
+      chartCtx.stroke();
+    }
+  }
+
+  function updateHUD() {
+    document.getElementById('stat-day').textContent = Math.floor(tickCount / 120);
+    document.getElementById('stat-gen').textContent = maxGen;
+    document.getElementById('stat-pop').textContent = creatures.length;
+
+    const insp = document.getElementById('inspector');
+    const c = creatures.find(x => x.id === selectedId);
+    if (!c) {
+      if (selectedId !== null) {
+        insp.innerHTML = '選択した個体は死亡しました。別の個体をクリックしてください。';
+      }
+      return;
+    }
+    const g = c.genes;
+    insp.innerHTML = `
+      <div><strong style="color:${SPECIES[c.species].color}">${SPECIES[c.species].name} #${c.id}</strong></div>
+      <div>世代: 第${c.gen}世代 / 状態: ${c.state}</div>
+      <div>HP: ${Math.ceil(c.hp)}/${c.maxHp} エネルギー: ${Math.ceil(c.energy)}%</div>
+      <div>討伐数: ${c.kills}</div>
+      <div style="margin-top:4px;">
+        <span class="gene-tag">速度:${g.speed.join('')}</span>
+        <span class="gene-tag">攻撃:${g.atk.join('')}</span>
+        <span class="gene-tag">縄張り:${g.terr.join('')}</span>
+        <span class="gene-tag">共食い:${g.cann.join('')}</span>
+        <span class="gene-tag">体格:${g.size.join('')}</span>
+      </div>
+    `;
+  }
+
+  // クリックで個体選択
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    let best = null;
+    let bestD = 24;
+    for (const c of creatures) {
+      const d = dist(mx, my, c.x, c.y);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    selectedId = best ? best.id : null;
+    updateHUD();
+  });
+
+  // UI操作
+  const speedBtns = ['btn-pause', 'btn-1x', 'btn-2x', 'btn-5x'];
+  function setActive(id) {
+    speedBtns.forEach(b => document.getElementById(b).classList.toggle('active', b === id));
+  }
+  document.getElementById('btn-pause').onclick = () => { paused = true; setActive('btn-pause'); };
+  document.getElementById('btn-1x').onclick = () => { paused = false; simSpeed = 1; setActive('btn-1x'); };
+  document.getElementById('btn-2x').onclick = () => { paused = false; simSpeed = 2; setActive('btn-2x'); };
+  document.getElementById('btn-5x').onclick = () => { paused = false; simSpeed = 5; setActive('btn-5x'); };
+  document.getElementById('btn-reset').onclick = () => { init(); updateHUD(); };
+  document.getElementById('btn-hide').onclick = () => document.getElementById('sidebar').classList.add('collapsed');
+  document.getElementById('btn-show').onclick = () => document.getElementById('sidebar').classList.remove('collapsed');
+
+  function loop() {
+    if (!paused) {
+      for (let i = 0; i < simSpeed; i++) step();
+    }
+    drawWorld();
+    requestAnimationFrame(loop);
+  }
+
+  init();
+  updateHUD();
+  loop();
+})();
+</script>
+</body>
+</html>
