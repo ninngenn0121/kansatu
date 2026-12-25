@@ -123,9 +123,9 @@
 <div class="legend">
   <div class="legend-item"><span class="dot" style="background:#d946ef"></span>頂点捕食者（縄張り移動あり）</div>
   <div class="legend-item"><span class="dot" style="background:#ef4444"></span>草食捕食者（縄張り移動あり）</div>
-  <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>魚食捕食者（陸で交尾・縄張り固定）</div>
+  <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>魚食捕食者（陸で交尾・深場弱体）</div>
   <div class="legend-item"><span class="dot" style="background:#22c55e"></span>草食</div>
-  <div class="legend-item"><span class="dot" style="background:#06b6d4"></span>魚（深場OK）</div>
+  <div class="legend-item"><span class="dot" style="background:#06b6d4"></span>魚（繁殖強化）</div>
   <div class="legend-item"><span class="dot" style="background:#fb7185"></span>肉</div>
 </div>
 
@@ -157,7 +157,6 @@
     { x: 760,  y: 1480, rx: 280, ry: 180, rot: -0.15 }
   ];
 
-  // Bは固定、XとAはシミュレーション中に縄張りごと移動する
   const TERRITORIES = {
     X: [ { x: 1400, y: 950, r: 340 } ],
     A: [ { x: 1380, y: 390, r: 310 }, { x: 1320, y: 1520, r: 310 } ],
@@ -271,7 +270,7 @@
       homeRef: h,
       homeX: h.x, homeY: h.y, homeR: h.r,
       state: '探索', hitFlash: 0,
-      reproCooldown: 200 + Math.random() * 120
+      reproCooldown: (species === 'W' ? 140 : 200) + Math.random() * 100
     };
     if (gen > maxGen) maxGen = gen;
     return c;
@@ -286,7 +285,7 @@
       if (type === 'grass' && zone !== 'land') continue;
       foods.push({
         x, y, type: type || (zone === 'land' ? 'grass' : 'algae'),
-        value: type === 'meat' ? 44 : 32, ttl: type === 'meat' ? 1800 : Infinity
+        value: type === 'meat' ? 40 : 34, ttl: type === 'meat' ? 1700 : Infinity
       });
       return;
     }
@@ -315,7 +314,6 @@
   }
 
   function shiftTerritories() {
-    // 頂点捕食者（X）と草食捕食者（A）だけ、たまに縄張りごと移動する
     for (const sp of ['X', 'A']) {
       for (const t of TERRITORIES[sp]) {
         if (Math.random() > 0.55) continue;
@@ -323,10 +321,7 @@
         for (let tries = 0; tries < 12; tries++) {
           const candX = Math.max(260, Math.min(WORLD_W - 260, t.x + (Math.random() - 0.5) * 950));
           const candY = Math.max(260, Math.min(WORLD_H - 260, t.y + (Math.random() - 0.5) * 750));
-          if (getWaterZone(candX, candY) === 'land') {
-            nx = candX; ny = candY;
-            break;
-          }
+          if (getWaterZone(candX, candY) === 'land') { nx = candX; ny = candY; break; }
         }
         t.x = nx; t.y = ny;
         addLog(`${SPECIES[sp].short}の縄張りが移動しました`, 'migrate');
@@ -343,7 +338,7 @@
     document.getElementById('logs').innerHTML = '';
 
     for (let i = 0; i < 360; i++) spawnFood('grass');
-    for (let i = 0; i < 200; i++) spawnFood('algae');
+    for (let i = 0; i < 240; i++) spawnFood('algae');
 
     for (let i = 0; i < 10; i++) {
       const h = TERRITORIES.X[0];
@@ -355,7 +350,7 @@
       do { x = h.x + (Math.random() - 0.5) * 260; y = h.y + (Math.random() - 0.5) * 260; } while (getWaterZone(x, y) === 'deep');
       creatures.push(createCreature('A', x, y, 1, null, h));
     }
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 16; i++) {
       const h = TERRITORIES.B[i % TERRITORIES.B.length];
       const ang = Math.random() * Math.PI * 2;
       const x = h.x + Math.cos(ang) * (h.r * 0.75);
@@ -367,23 +362,21 @@
       do { x = 100 + Math.random() * (WORLD_W - 200); y = 100 + Math.random() * (WORLD_H - 200); } while (getWaterZone(x, y) === 'deep');
       creatures.push(createCreature('H', x, y));
     }
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 85; i++) {
       const lake = LAKES[i % LAKES.length];
       const ang = Math.random() * Math.PI * 2;
       const r = Math.random() * 0.85;
       creatures.push(createCreature('W', lake.x + Math.cos(ang) * lake.rx * r, lake.y + Math.sin(ang) * lake.ry * r));
     }
-    addLog('魚食捕食者は陸で交尾・X/Aは縄張り移動ありで開始。');
+    addLog('魚の繁殖強化＆魚食捕食者の深場弱体化で開始。');
   }
 
   function step() {
     tickCount++;
-    if (tickCount % 8 === 0 && foods.length < 700) {
-      spawnFood(Math.random() < 0.36 ? 'algae' : 'grass');
+    if (tickCount % 7 === 0 && foods.length < 760) {
+      spawnFood(Math.random() < 0.40 ? 'algae' : 'grass');
     }
-    if (tickCount % 1200 === 0) {
-      shiftTerritories();
-    }
+    if (tickCount % 1200 === 0) shiftTerritories();
 
     for (let f = foods.length - 1; f >= 0; f--) {
       if (foods[f].type === 'meat' && --foods[f].ttl <= 0) foods.splice(f, 1);
@@ -402,12 +395,7 @@
 
     for (let i = creatures.length - 1; i >= 0; i--) {
       const c = creatures[i];
-      // 縄張りの現在地を同期（Bは固定、X/Aは動く）
-      if (c.homeRef) {
-        c.homeX = c.homeRef.x;
-        c.homeY = c.homeRef.y;
-        c.homeR = c.homeRef.r;
-      }
+      if (c.homeRef) { c.homeX = c.homeRef.x; c.homeY = c.homeRef.y; c.homeR = c.homeRef.r; }
 
       c.age++;
       if (c.hitFlash > 0) c.hitFlash--;
@@ -421,19 +409,19 @@
       const isBig = hasDom(c.genes.size, 'V');
       const zone = getWaterZone(c.x, c.y);
 
-      const maxPop = c.species === 'X' ? 24 : (isPred ? 46 : 170);
-      const reproE = isPred ? 72 : 70;
-      const readyToRepro = (c.energy > reproE && c.reproCooldown <= 0 && counts[c.species] < maxPop && creatures.length < 350);
+      const maxPop = c.species === 'X' ? 24 : (c.species === 'B' ? 36 : (c.species === 'A' ? 46 : (c.species === 'W' ? 220 : 170)));
+      const reproE = c.species === 'W' ? 60 : (isPred ? 74 : 70);
+      const readyToRepro = (c.energy > reproE && c.reproCooldown <= 0 && counts[c.species] < maxPop && creatures.length < 400);
 
       let maxSpeed = isFast ? 2.3 : 1.45;
       let energyCost = (isFast ? 0.038 : 0.020) + (isBig ? 0.010 : 0);
 
       if (c.species === 'W') {
         if (zone === 'land') { maxSpeed *= 0.4; c.hp -= 0.22; }
-        else if (zone === 'deep') maxSpeed *= 1.25;
+        else if (zone === 'deep') { maxSpeed *= 1.35; energyCost *= 0.78; }
       } else if (c.species === 'B') {
-        if (zone === 'deep') { maxSpeed *= 0.85; energyCost += 0.014; }
-        else if (zone === 'shallow') { maxSpeed *= 0.92; }
+        if (zone === 'deep') { maxSpeed *= 0.74; energyCost += 0.022; }
+        else if (zone === 'shallow') { maxSpeed *= 0.88; }
       } else {
         if (zone === 'deep') {
           const lake = nearestLake(c.x, c.y);
@@ -451,7 +439,7 @@
 
       if (c.hp <= 0 || c.age > 4800) {
         spawnParticles(c.x, c.y, SPECIES[c.species].color, 4);
-        if (foods.length < 780) foods.push({ x: c.x, y: c.y, type: 'meat', value: c.species === 'W' ? 28 : 44, ttl: 1800 });
+        if (foods.length < 820) foods.push({ x: c.x, y: c.y, type: 'meat', value: c.species === 'W' ? 28 : 44, ttl: 1800 });
         creatures.splice(i, 1);
         continue;
       }
@@ -462,17 +450,14 @@
       const hd2 = hdx * hdx + hdy * hdy;
       const nestRadius = isPred ? Math.min(c.homeR * 0.55, 170) : 9999;
 
-      // 魚食捕食者（B）は繁殖したいとき水中で交尾せず「陸地（land）」へ上陸する
       if (c.species === 'B' && readyToRepro && zone !== 'land') {
         const lake = nearestLake(c.x, c.y);
         const dx = c.x - lake.x, dy = c.y - lake.y, len = Math.hypot(dx, dy) || 1;
-        steerX += (dx / len) * 2.3;
-        steerY += (dy / len) * 2.3;
+        steerX += (dx / len) * 2.3; steerY += (dy / len) * 2.3;
         c.state = '上陸繁殖へ';
       } else if (isPred && c.species !== 'B' && readyToRepro && hd2 > nestRadius * nestRadius) {
         const hlen = Math.sqrt(hd2) || 1;
-        steerX += (hdx / hlen) * 2.2;
-        steerY += (hdy / hlen) * 2.2;
+        steerX += (hdx / hlen) * 2.2; steerY += (hdy / hlen) * 2.2;
         c.state = '繁殖帰巣';
       } else {
         let targetPrey = null, targetDist2 = vision2;
@@ -506,7 +491,7 @@
           if (c.species === 'W' && zone === 'shallow') {
             const lake = nearestLake(c.x, c.y);
             const dx = lake.x - c.x, dy = lake.y - c.y, len = Math.hypot(dx, dy) || 1;
-            steerX += (dx / len) * 2.5; steerY += (dy / len) * 2.5;
+            steerX += (dx / len) * 2.7; steerY += (dy / len) * 2.7;
           } else {
             const dx = c.x - threat.x, dy = c.y - threat.y, len = Math.hypot(dx, dy) || 1;
             steerX += (dx / len) * 2.2; steerY += (dy / len) * 2.2;
@@ -514,16 +499,18 @@
           c.state = '逃走';
         } else if (targetPrey) {
           const dx = targetPrey.x - c.x, dy = targetPrey.y - c.y, len = Math.hypot(dx, dy) || 1;
-          steerX += (dx / len) * 1.85; steerY += (dy / len) * 1.85;
+          const chasePower = (c.species === 'B' && zone === 'deep') ? 1.45 : 1.85;
+          steerX += (dx / len) * chasePower; steerY += (dy / len) * chasePower;
           c.state = (targetPrey.species === c.species) ? '共食い' : (c.species === 'B' && zone === 'deep' ? '深場狩猟' : '追跡');
 
           const atkRange = isBig ? 18 : 14;
           if (targetDist2 < atkRange * atkRange) {
-            const dmg = (isStrong ? 22 : 12) * (c.species === 'X' ? 1.25 : 1.0);
+            const deepPenalty = (c.species === 'B' && zone === 'deep') ? 0.65 : 1.0;
+            const dmg = (isStrong ? 22 : 12) * (c.species === 'X' ? 1.25 : 1.0) * deepPenalty;
             targetPrey.hp -= dmg * 0.14;
             targetPrey.hitFlash = 5;
             if (targetPrey.hp <= 0) {
-              c.energy = Math.min(c.maxEnergy, c.energy + 44);
+              c.energy = Math.min(c.maxEnergy, c.energy + (c.species === 'B' ? 34 : 44));
               c.kills++;
               if (targetPrey.species === c.species) addLog(`${SPECIES[c.species].short}#${c.id} が共食い`, 'cannibal');
             }
@@ -575,7 +562,6 @@
       if (c.y < 24) { c.y = 24; c.vy *= -1; }
       if (c.y > WORLD_H - 24) { c.y = WORLD_H - 24; c.vy *= -1; }
 
-      // 繁殖条件：Bは必ず陸（land）で交尾・出産する
       const canBreedHere = (c.species === 'B')
         ? (zone === 'land')
         : (!isPred || hd2 <= nestRadius * nestRadius);
@@ -587,7 +573,7 @@
           if (o.id !== c.id && o.species === c.species) {
             if (c.species === 'B' && getWaterZone(o.x, o.y) !== 'land') continue;
             const dx = o.x - c.x, dy = o.y - c.y;
-            if (dx * dx + dy * dy < (isPred ? 150 * 150 : 85 * 85)) { mate = o; break; }
+            if (dx * dx + dy * dy < (isPred ? 150 * 150 : 95 * 95)) { mate = o; break; }
           }
         }
         const partner = mate || (isPred ? c : null);
@@ -605,8 +591,8 @@
           );
           creatures.push(child);
           counts[c.species]++;
-          c.energy -= isPred ? 34 : 30;
-          c.reproCooldown = isPred ? 340 : 250;
+          c.energy -= c.species === 'W' ? 24 : (isPred ? 36 : 30);
+          c.reproCooldown = c.species === 'B' ? 420 : (c.species === 'W' ? 170 : 340);
           spawnParticles(child.x, child.y, '#fde047', 6);
           if (c.species === 'B') addLog(`魚食捕食#${c.id} が陸上で出産`, 'birth');
           else if (isPred) addLog(`${SPECIES[c.species].short}#${c.id} が縄張りで出産`, 'birth');
