@@ -1,0 +1,41 @@
+Create a single-file HTML/CSS/JavaScript ecosystem evolution simulation game optimized for immediate deployment as a static site (index.html) on GitHub and Render.
+
+Theme & Purpose:
+An observation-focused ("god's eye view") natural selection and ecosystem simulation where 4 species coexist, hunt, flee, fight over territory, cannibalize when starving, and evolve using Mendelian genetics (3:1 dominant/recessive phenotype expression with occasional mutations).
+
+UI & Layout (Japanese UI):
+- Full-viewport responsive dark-nature themed canvas (land, water pond/river zones, growing grass patches).
+- Clean, semi-transparent glassmorphic HUD overlay:
+  - Top bar: Simulation speed controls (一時停止 / 1x / 2x / 5x), Reset button, Current Generation / Elapsed Days, Total Population.
+  - Right sidebar (collapsible):
+    1. Live population trend mini-graph (Canvas chart showing counts of 動物A, 動物B, 草食, 水中生物 over time).
+    2. Selected creature inspector: clicking any creature highlights it and displays its Species, Generation, HP, Energy/Hunger, Kills, State (探索/追跡/逃走/縄張り防衛/共食い), and Mendelian genotypes (e.g., 速度 `Ss`, 攻撃 `Aa`, 縄張り `Tt`, 共食い `Cc`, 水適応 `Ww`).
+    3. Recent evolution/ecosystem event log (e.g., "共食いが発生", "突然変異で新形質誕生", "縄張り争い").
+- Bottom subtle legend showing the 4 species colors/shapes.
+
+Environment:
+- Procedural organic map with land areas and water areas (a large central/offset lake or river).
+- Grass (草) grows naturally on land near water and slowly regenerates.
+- Algae/plankton (水草) grows in water.
+
+Species (4 types):
+1. 動物A (捕食者A - Crimson triangles/arrows): Apex predator, hunts 草食, can fight 動物B, capable of cannibalism when starving.
+2. 動物B (捕食者B - Amber/Orange diamonds): Rival predator, hunts 草食 & shallow 水中生物, fights 動物A, capable of cannibalism when starving.
+3. 草食 (草食動物 - Emerald green circles): Eats land grass, flees from predators, reproduces rapidly if fed.
+4. 水中生物 (Cyan teardrops/ovals): Lives in water, eats water algae, moves fast in water and very slow/damaged on land unless mutated with water/land adaptation.
+
+Genetics (Mendelian Inheritance):
+Each creature has 2 alleles (dominant uppercase / recessive lowercase) per trait:
+- Speed (`S` / `s`): `S_` = fast (higher energy cost), `ss` = slow (low energy cost).
+- Attack (`A` / `a`): `A_` = strong attack, `aa` = weaker attack.
+- Territory (`T` / `t`): `T_` = territorial (remembers home center, displays a faint translucent circle around home, attacks intruders of same/other species near home), `tt` = nomadic wanderer.
+- Cannibalism (`C` / `c`): `C_` = will eat smaller/weaker same-species when hunger < 35%, `cc` = never cannibalizes.
+- Size/Vitality (`V` / `v`): `V_` = larger body & more max HP, `vv` = smaller & nimbler.
+When two creatures of the same species reproduce (or a creature reproduces asexually if no mate nearby to prevent instant extinction), offspring inherit 1 allele randomly from each parent (producing the 3:1 dominant/recessive phenotype ratio for Aa x Aa), with a small mutation chance (e.g., 5%) flipping an allele.
+
+Gameplay/Behavior Mechanics:
+- Smooth steering behaviors: seek food/prey, flee stronger predators, return to/defend territory if territorial (`T_`), wander.
+- Visual feedback: faint territory rings for territorial creatures, brief hit flashes when attacking/eating, subtle particles on death/reproduction/mutation.
+- Prevent instant total extinction via sensible energy costs and slow automatic respawning of grass/algae.
+
+Ensure all CSS and JavaScript are embedded inside a single, clean, well-commented HTML file with zero external dependencies so it runs directly as index.html on GitHub/Render.
